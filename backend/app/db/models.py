@@ -118,6 +118,7 @@ class Job(Base):
     progress_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     stage_message: Mapped[str] = mapped_column(String(255), nullable=False, default="Job queued")
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    celery_task_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

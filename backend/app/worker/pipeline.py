@@ -290,6 +290,7 @@ def trigger_meeting_processing(job_id: str, meeting_id: str, output_mode: str = 
     """
     Dispatch processing to Celery by default.
     Only run inline in-process asyncio when ENVIRONMENT=development and INLINE_PROCESSING=true.
+    Returns the Celery task ID if dispatched via Celery, else None.
     """
     if settings.ENVIRONMENT.strip().lower() == "development" and settings.INLINE_PROCESSING:
         try:
@@ -297,7 +298,8 @@ def trigger_meeting_processing(job_id: str, meeting_id: str, output_mode: str = 
             loop.create_task(execute_processing_pipeline(job_id, meeting_id, output_mode))
         except RuntimeError:
             asyncio.run(execute_processing_pipeline(job_id, meeting_id, output_mode))
-        return
+        return None
 
     from app.worker.tasks import process_meeting_task
-    process_meeting_task.delay(job_id, meeting_id, output_mode)
+    async_res = process_meeting_task.delay(job_id, meeting_id, output_mode)
+    return getattr(async_res, "id", None)

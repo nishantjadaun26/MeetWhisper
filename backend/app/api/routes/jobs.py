@@ -58,6 +58,14 @@ async def cancel_job(
     await db.commit()
     await db.refresh(job)
 
+    if job.celery_task_id:
+        try:
+            from app.worker.celery_app import celery
+            if hasattr(celery, "control"):
+                celery.control.revoke(job.celery_task_id, terminate=True, signal="SIGTERM")
+        except Exception:
+            pass
+
     await job_broadcaster.broadcast(
         job_id=job.id,
         status="cancelled",
