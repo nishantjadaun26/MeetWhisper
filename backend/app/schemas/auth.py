@@ -42,12 +42,31 @@ class GoogleAuthRequest(BaseModel):
     id_token: str = Field(..., min_length=10)
 
 
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=256)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=256)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
 class UserResponse(BaseModel):
     id: str
     email: str
     full_name: str
     auth_provider: str = "local"
     avatar_url: Optional[str] = None
+    email_verified: bool = False
     is_active: bool
     created_at: datetime
 

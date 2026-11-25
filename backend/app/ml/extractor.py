@@ -128,8 +128,6 @@ async def extract_meeting_intelligence(
                     "Ensure output is strictly valid JSON conforming to the MeetingAnalysisExtract schema."
                 )
 
-    # If all retries fail, return safe fallback from MockLLMProvider
-    logger.error("All extraction retries exhausted (%s). Falling back to compliant mock extraction.", last_error)
-    from app.ml.llm_provider import MockLLMProvider
-    fallback_data = await MockLLMProvider().generate_json(base_prompt)
-    return MeetingAnalysisExtract(**fallback_data)
+    # Never silently substitute fake output when a real provider fails
+    logger.error("All extraction retries exhausted (%s).", last_error)
+    raise RuntimeError(f"AI extraction failed after {max_retries + 1} attempts: {last_error}")

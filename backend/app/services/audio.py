@@ -20,6 +20,54 @@ def is_supported_audio_extension(filename: str) -> bool:
     return ext in SUPPORTED_EXTENSIONS
 
 
+def verify_media_file_content(file_path: str, filename: str) -> Tuple[bool, str]:
+    """
+    Verify uploaded file content via magic-byte header signatures and ffmpeg probe.
+    Rejects spoofed extensions (e.g. PDF/EXE/HTML renamed to .mp3 or .mp4).
+    """
+    if not os.path.exists(file_path) or os.path.getsize(file_path) < 12:
+        return False, "Uploaded file is empty or too small to be valid media"
+
+    with open(file_path, "rb") as f:
+        header = f.read(64)
+
+    # Reject obvious non-media signatures immediately
+    if header.startswith(b"%PDF") or header.startswith(b"MZ") or header.lstrip().startswith((b"<!DOCTYPE", b"<html", b"<script", b"{")):
+        return False, "File content does not match a supported audio or video format"
+
+    # Fast magic-byte check for common containers
+    is_magic_ok = (
+        (header.startswith(b"RIFF") and (header[8:12] == b"WAVE" or header[8:12] == b"AVI "))
+        or header.startswith(b"ID3")
+        or (len(header) >= 2 and header[0] == 0xFF and (header[1] & 0xE0) == 0xE0)  # MP3 / AAC ADTS frame sync
+        or header.startswith(b"OggS")
+        or header.startswith(b"fLaC")
+        or b"ftyp" in header[4:16]  # MP4 / M4A / MOV / M4V
+        or header.startswith(b"\x1a\x45\xdf\xa3")  # WebM / Matroska MKV
+    )
+
+    if is_magic_ok:
+        return True, "Valid media header"
+
+    # Fallback to ffmpeg container/stream probe for edge formats (e.g. WMA, raw AAC)
+    ffmpeg_bin = get_ffmpeg_path()
+    if ffmpeg_bin:
+        try:
+            proc = subprocess.run(
+                [ffmpeg_bin, "-i", file_path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=10,
+            )
+            if "Audio:" in proc.stderr or "Video:" in proc.stderr:
+                return True, "Verified via media probe"
+        except Exception as e:
+            logger.warning("ffmpeg content probe failed for %s: %s", filename, e)
+
+    return False, "File content could not be verified as a valid audio or video recording"
+
+
 def get_ffmpeg_path() -> Optional[str]:
     """Finds ffmpeg from PATH or imageio-ffmpeg bundle."""
     bin_path = shutil.which("ffmpeg")

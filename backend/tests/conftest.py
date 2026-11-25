@@ -15,8 +15,11 @@ from typing import AsyncGenerator
 from httpx import AsyncClient, ASGITransport
 
 from app.main import app
+from app.core.limiter import limiter
 from app.db.base import Base
 from app.db.session import engine, AsyncSessionLocal, get_db
+
+limiter.enabled = False
 
 
 @pytest_asyncio.fixture(scope="function")

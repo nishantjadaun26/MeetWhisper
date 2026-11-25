@@ -4,6 +4,7 @@ export interface User {
   full_name: string;
   auth_provider?: string;
   avatar_url?: string | null;
+  email_verified?: boolean;
   is_active: boolean;
   created_at: string;
 }

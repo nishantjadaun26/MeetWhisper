@@ -56,6 +56,9 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         barGap: 2,
         barRadius: 2,
         url: audioUrl,
+        fetchParams: {
+          credentials: 'include',
+        },
       });
 
       wavesurferRef.current = ws;

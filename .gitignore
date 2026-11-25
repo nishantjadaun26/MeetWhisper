@@ -50,6 +50,8 @@ backend/uploads/
 *.wav
 .hf_cache/
 .torch_cache/
+meetwhisper.db
+test_meetwhisper.db
 *.db
 
 *.mp3

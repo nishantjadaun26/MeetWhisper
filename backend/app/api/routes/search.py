@@ -3,10 +3,10 @@ from typing import List
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
-from sqlalchemy.orm import selectinload
 
+from app.api.deps import get_current_user
 from app.db.session import get_db
-from app.db.models import TopicSegment, Meeting
+from app.db.models import TopicSegment, Meeting, User
 from app.schemas.search import SearchResponse, SearchResultItem
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,8 @@ router = APIRouter()
 async def search_topics(
     q: str = Query(..., min_length=1, description="Semantic or keyword search query"),
     limit: int = Query(10, ge=1, le=50),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     query_str = q.strip()
     results: List[SearchResultItem] = []
@@ -30,13 +31,11 @@ async def search_topics(
     except Exception as e:
         logger.debug("Embedding extraction not available for search: %s", e)
 
-    # 1. Check if dialect is postgresql and pgvector is supported
     bind = db.bind
     is_postgres = bind is not None and bind.dialect.name == "postgresql"
 
     if is_postgres and query_embedding is not None:
         try:
-            # pgvector cosine distance: embedding <=> query_embedding
             stmt = (
                 select(
                     TopicSegment,
@@ -44,7 +43,11 @@ async def search_topics(
                     TopicSegment.embedding.cosine_distance(query_embedding).label("distance")
                 )
                 .join(Meeting, TopicSegment.meeting_id == Meeting.id)
-                .where(TopicSegment.embedding.isnot(None))
+                .where(
+                    Meeting.user_id == current_user.id,
+                    Meeting.is_hidden == False,  # noqa: E712
+                    TopicSegment.embedding.isnot(None),
+                )
                 .order_by("distance")
                 .limit(limit)
             )
@@ -68,12 +71,14 @@ async def search_topics(
         except Exception as e:
             logger.warning("Vector query failed, falling back to text match: %s", e)
 
-    # 2. Text / ILIKE Fallback (works across SQLite & PostgreSQL)
+    # Text / ILIKE Fallback strictly scoped to current user's meetings
     pattern = f"%{query_str}%"
     stmt = (
         select(TopicSegment, Meeting)
         .join(Meeting, TopicSegment.meeting_id == Meeting.id)
         .where(
+            Meeting.user_id == current_user.id,
+            Meeting.is_hidden == False,  # noqa: E712
             or_(
                 TopicSegment.title.ilike(pattern),
                 TopicSegment.summary.ilike(pattern),

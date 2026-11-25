@@ -41,6 +41,8 @@ class FasterWhisperTranscriber(BaseTranscriber):
                     download_root=download_root
                 )
             except Exception as e:
+                if settings.is_production:
+                    raise RuntimeError(f"Failed to load Whisper model in production: {e}")
                 logger.warning("Could not load faster-whisper: %s. Falling back to Mock.", e)
                 return None
         return self._model
@@ -123,6 +125,8 @@ class FasterWhisperTranscriber(BaseTranscriber):
             )
 
         except Exception as e:
+            if settings.is_production:
+                raise RuntimeError(f"Speech transcription failed: {e}")
             logger.error("faster-whisper transcription error: %s; falling back to Mock", e)
             return await MockTranscriber().transcribe(audio_path, title=title)
 
@@ -157,6 +161,8 @@ class FasterWhisperTranscriber(BaseTranscriber):
 class GroqWhisperTranscriber(BaseTranscriber):
     async def transcribe(self, audio_path: str, title: Optional[str] = None) -> TranscriptResult:
         if not settings.GROQ_API_KEY:
+            if settings.is_production:
+                raise RuntimeError("GROQ_API_KEY is missing in production")
             logger.warning("GROQ_API_KEY missing; falling back to MockTranscriber")
             return await MockTranscriber().transcribe(audio_path, title=title)
 
@@ -198,6 +204,8 @@ class GroqWhisperTranscriber(BaseTranscriber):
 class DeepgramTranscriber(BaseTranscriber):
     async def transcribe(self, audio_path: str, title: Optional[str] = None) -> TranscriptResult:
         if not settings.DEEPGRAM_API_KEY:
+            if settings.is_production:
+                raise RuntimeError("DEEPGRAM_API_KEY is missing in production")
             logger.warning("DEEPGRAM_API_KEY missing; falling back to MockTranscriber")
             return await MockTranscriber().transcribe(audio_path, title=title)
 

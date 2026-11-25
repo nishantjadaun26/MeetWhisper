@@ -8,7 +8,7 @@ import {
   subscribeJobProgress,
   fetchCurrentUser,
   logoutUser,
-  getAuthToken
+  fetchHealth
 } from './services/api';
 import { Meeting, MeetingDetail } from './types/meeting';
 import { User } from './types/auth';
@@ -20,7 +20,7 @@ import { StructuredSummary } from './components/StructuredSummary';
 import { GraphCanvas } from './components/GraphCanvas';
 import { UploadModal } from './components/UploadModal';
 import { ExportModal } from './components/ExportModal';
-import { AuthModal } from './components/AuthModal';
+import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { Logo } from './components/Logo';
 import { formatTime } from './utils/format';
 import {
@@ -50,8 +50,10 @@ export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<AuthModalMode>('login');
+  const [authTokenFromUrl, setAuthTokenFromUrl] = useState<string | null>(null);
   const [authPromptReason, setAuthPromptReason] = useState<string | null>(null);
+  const [isMockMode, setIsMockMode] = useState(false);
   const [pendingUploadAfterAuth, setPendingUploadAfterAuth] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isGeneratingArtifact, setIsGeneratingArtifact] = useState(false);
@@ -131,21 +133,50 @@ export default function App() {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verify_token');
+    const resetToken = params.get('reset_token');
+    if (verifyToken) {
+      setAuthTokenFromUrl(verifyToken);
+      setAuthMode('verify');
+      setIsAuthOpen(true);
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (resetToken) {
+      setAuthTokenFromUrl(resetToken);
+      setAuthMode('reset');
+      setIsAuthOpen(true);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
     const initAuthAndData = async () => {
-      if (getAuthToken()) {
-        try {
-          const user = await fetchCurrentUser();
-          setCurrentUser(user);
-        } catch {
-          setCurrentUser(null);
-        }
+      fetchHealth()
+        .then((h) => setIsMockMode(Boolean(h.mock_mode)))
+        .catch(() => {});
+
+      try {
+        const user = await fetchCurrentUser();
+        setCurrentUser(user);
+        await loadMeetings();
+      } catch {
+        setCurrentUser(null);
+        setMeetings([]);
       }
-      await loadMeetings();
     };
     initAuthAndData();
+
+    const handleUnauthorized = () => {
+      setCurrentUser(null);
+      setMeetings([]);
+      setSelectedMeetingId(undefined);
+      setCurrentMeeting(null);
+      setAuthTokenFromUrl(null);
+      openAuthModal('login', 'Your session expired or authentication is required. Please sign in.');
+    };
+    window.addEventListener('mw:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('mw:unauthorized', handleUnauthorized);
   }, []);
 
-  const openAuthModal = (mode: 'login' | 'register' = 'login', reason: string | null = null) => {
+  const openAuthModal = (mode: AuthModalMode = 'login', reason: string | null = null) => {
     setAuthMode(mode);
     setAuthPromptReason(reason);
     setIsAuthOpen(true);
@@ -163,10 +194,10 @@ export default function App() {
   const handleLogout = async () => {
     await logoutUser();
     setCurrentUser(null);
+    setMeetings([]);
     setSelectedMeetingId(undefined);
     setCurrentMeeting(null);
     setViewMode('home');
-    await loadMeetings();
   };
 
   const handleSeek = (time: number) => {
@@ -263,6 +294,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full bg-[var(--bg)] text-[var(--text-primary)] font-sans antialiased selection:bg-[var(--accent-cyan)]/20 selection:text-[var(--accent-cyan)]">
+      {isMockMode && (
+        <div className="w-full border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-center text-xs font-mono text-amber-300">
+          Demo mode: using mock AI (configure real transcription/LLM keys for production)
+        </div>
+      )}
       {/* =====================================================================
           STICKY TOP NAVIGATION
           ===================================================================== */}
@@ -1428,10 +1464,12 @@ export default function App() {
       <AuthModal
         isOpen={isAuthOpen}
         initialMode={authMode}
+        initialToken={authTokenFromUrl}
         isDark={theme === 'dark'}
         promptReason={authPromptReason}
         onClose={() => {
           setIsAuthOpen(false);
+          setAuthTokenFromUrl(null);
           setPendingUploadAfterAuth(false);
         }}
         onAuthSuccess={async (user) => {

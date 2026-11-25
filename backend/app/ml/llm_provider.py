@@ -21,8 +21,7 @@ class BaseLLMProvider(ABC):
 class GeminiProvider(BaseLLMProvider):
     async def generate_json(self, prompt: str, system_prompt: Optional[str] = None) -> Dict[str, Any]:
         if not settings.GEMINI_API_KEY:
-            logger.warning("GEMINI_API_KEY not configured, falling back to MockLLMProvider")
-            return await MockLLMProvider().generate_json(prompt, system_prompt)
+            raise RuntimeError("GEMINI_API_KEY is not configured. Cannot run Gemini LLM extraction.")
 
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
         
@@ -53,8 +52,7 @@ class GeminiProvider(BaseLLMProvider):
 class OpenAIProvider(BaseLLMProvider):
     async def generate_json(self, prompt: str, system_prompt: Optional[str] = None) -> Dict[str, Any]:
         if not settings.OPENAI_API_KEY:
-            logger.warning("OPENAI_API_KEY not configured, falling back to MockLLMProvider")
-            return await MockLLMProvider().generate_json(prompt, system_prompt)
+            raise RuntimeError("OPENAI_API_KEY is not configured. Cannot run OpenAI LLM extraction.")
 
         url = "https://api.openai.com/v1/chat/completions"
         headers = {
@@ -107,8 +105,8 @@ class OllamaProvider(BaseLLMProvider):
                 data = resp.json()
             return json.loads(data["message"]["content"])
         except Exception as e:
-            logger.warning("Ollama call failed (%s); falling back to MockLLMProvider", e)
-            return await MockLLMProvider().generate_json(prompt, system_prompt)
+            logger.error("Ollama call failed: %s", e)
+            raise RuntimeError(f"Ollama LLM provider failed: {e}") from e
 
 
 class MockLLMProvider(BaseLLMProvider):
@@ -514,6 +512,8 @@ def get_llm_provider(provider: Optional[str] = None) -> BaseLLMProvider:
     elif name == "ollama":
         return OllamaProvider()
     elif name == "mock":
+        if settings.is_production:
+            raise RuntimeError("MockLLMProvider cannot be used when ENVIRONMENT=production.")
         return MockLLMProvider()
     else:
         logger.warning("Unknown LLM provider '%s'; defaulting to Gemini", name)
