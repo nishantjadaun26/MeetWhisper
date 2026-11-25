@@ -79,6 +79,7 @@ class Meeting(Base):
     mime_type: Mapped[str] = mapped_column(String(100), nullable=False)
     duration_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     normalized_audio_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    speaker_map_json: Mapped[Optional[Any]] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
@@ -137,6 +138,7 @@ class TranscriptSegment(Base):
     confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     words_json: Mapped[Optional[Any]] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)
     segment_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    is_edited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     meeting: Mapped["Meeting"] = relationship("Meeting", back_populates="transcript_segments")
 
@@ -162,6 +164,7 @@ class MeetingAnalysis(Base):
     
     raw_llm_response: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     validation_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    edited_fields_json: Mapped[Optional[Any]] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

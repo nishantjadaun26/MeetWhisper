@@ -1,4 +1,4 @@
-import { Meeting, MeetingDetail, JobProgress, SearchResultItem } from '../types/meeting';
+import { Meeting, MeetingDetail, JobProgress, SearchResultItem, AskCitation, AskResponse, MeetingAnalysis, TranscriptSegment } from '../types/meeting';
 import { AuthResponse, AuthProvidersConfig, LoginPayload, RegisterPayload, User } from '../types/auth';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
@@ -70,6 +70,7 @@ export interface HealthStatus {
   transcriber: string;
   llm_provider: string;
   mock_mode?: boolean;
+  diarization_enabled?: boolean;
 }
 
 export async function fetchHealth(): Promise<HealthStatus> {
@@ -268,6 +269,123 @@ export async function searchMeetings(query: string): Promise<SearchResultItem[]>
   if (!res.ok) throw new Error('Failed to search');
   const data = await res.json();
   return data.results || [];
+}
+
+export async function updateMeetingTitle(meetingId: string, title: string): Promise<Meeting> {
+  const res = await apiFetch(`/api/meetings/${meetingId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to update meeting title');
+  }
+  return res.json();
+}
+
+export async function renameSpeakers(
+  meetingId: string,
+  mapping: Record<string, string>
+): Promise<{ status: string; speaker_map_json: Record<string, string> }> {
+  const res = await apiFetch(`/api/meetings/${meetingId}/speakers`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mapping }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to rename speakers');
+  }
+  return res.json();
+}
+
+export async function updateTranscriptSegment(
+  meetingId: string,
+  segmentId: string,
+  text: string
+): Promise<TranscriptSegment> {
+  const res = await apiFetch(`/api/meetings/${meetingId}/segments/${segmentId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to update transcript segment');
+  }
+  return res.json();
+}
+
+export async function updateMeetingAnalysis(
+  meetingId: string,
+  payload: Partial<Pick<MeetingAnalysis, 'executive_summary' | 'decisions_json' | 'action_items_json' | 'open_questions_json'>>
+): Promise<MeetingAnalysis> {
+  const res = await apiFetch(`/api/meetings/${meetingId}/analysis`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to update analysis');
+  }
+  return res.json();
+}
+
+export async function askMeeting(
+  question: string,
+  meetingId?: string,
+  onCitations?: (citations: AskCitation[]) => void,
+  onToken?: (chunk: string) => void
+): Promise<AskResponse> {
+  const path = meetingId ? `/api/meetings/${meetingId}/ask` : '/api/ask';
+  const useStream = Boolean(onToken);
+  const res = await apiFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, top_k: 5, stream: useStream }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to ask question');
+  }
+
+  if (!useStream || !res.body) {
+    return res.json();
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let citations: AskCitation[] = [];
+  let fullAnswer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split('\n\n');
+    buffer = parts.pop() || '';
+    for (const part of parts) {
+      const eventMatch = part.match(/^event:\s*(.+)$/m);
+      const dataMatch = part.match(/^data:\s*(.+)$/m);
+      if (!eventMatch || !dataMatch) continue;
+      const evt = eventMatch[1].trim();
+      const payload = JSON.parse(dataMatch[1]);
+      if (evt === 'citations') {
+        citations = payload;
+        onCitations?.(citations);
+      } else if (evt === 'token') {
+        fullAnswer += payload.text;
+        onToken?.(payload.text);
+      } else if (evt === 'done' && !fullAnswer) {
+        fullAnswer = payload.answer || '';
+      }
+    }
+  }
+
+  return { answer: fullAnswer.trim(), citations };
 }
 
 export function getAudioUrl(meetingId: string): string {

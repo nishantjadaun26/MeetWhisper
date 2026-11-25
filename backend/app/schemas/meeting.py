@@ -1,6 +1,6 @@
 from datetime import datetime
-from typing import List, Optional, Any
-from pydantic import BaseModel, ConfigDict
+from typing import List, Optional, Any, Dict
+from pydantic import BaseModel, ConfigDict, Field
 from app.schemas.analysis import (
     DecisionItem,
     ActionItem,
@@ -20,6 +20,7 @@ class TranscriptSegmentResponse(BaseModel):
     confidence: Optional[float] = None
     words_json: Optional[Any] = None
     segment_order: int
+    is_edited: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -47,6 +48,7 @@ class MeetingAnalysisResponse(BaseModel):
     graph_type: str
     graph_json: Any
     validation_attempts: int
+    edited_fields_json: Optional[Dict[str, Any]] = None
     created_at: datetime
     updated_at: datetime
 
@@ -70,8 +72,28 @@ class MeetingResponse(BaseModel):
 
 class MeetingDetailResponse(MeetingResponse):
     normalized_audio_path: Optional[str] = None
+    speaker_map_json: Optional[Dict[str, str]] = None
     transcript_segments: List[TranscriptSegmentResponse] = []
     topic_segments: List[TopicSegmentResponse] = []
     analysis: Optional[MeetingAnalysisResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class SpeakerRenameRequest(BaseModel):
+    mapping: Dict[str, str]
+
+
+class MeetingTitleUpdateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+
+
+class TranscriptSegmentUpdateRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+
+
+class MeetingAnalysisUpdateRequest(BaseModel):
+    executive_summary: Optional[str] = None
+    decisions_json: Optional[List[Any]] = None
+    action_items_json: Optional[List[Any]] = None
+    open_questions_json: Optional[List[Any]] = None

@@ -149,6 +149,7 @@ async def health_check():
         "transcriber": settings.TRANSCRIBER_ENGINE,
         "llm_provider": settings.LLM_PROVIDER,
         "mock_mode": settings.is_mock_mode,
+        "diarization_enabled": bool(settings.ENABLE_DIARIZATION and settings.HF_TOKEN),
     }
 
 

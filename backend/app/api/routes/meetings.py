@@ -19,8 +19,17 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_user
 from app.core.limiter import limiter
 from app.db.session import get_db
-from app.db.models import Meeting, Job, User
-from app.schemas.meeting import MeetingResponse, MeetingDetailResponse
+from app.db.models import Meeting, Job, User, TranscriptSegment, MeetingAnalysis
+from app.schemas.meeting import (
+    MeetingResponse,
+    MeetingDetailResponse,
+    MeetingTitleUpdateRequest,
+    SpeakerRenameRequest,
+    TranscriptSegmentUpdateRequest,
+    TranscriptSegmentResponse,
+    MeetingAnalysisUpdateRequest,
+    MeetingAnalysisResponse,
+)
 from app.services.storage import storage_service, sanitize_filename
 from app.services.audio import (
     is_supported_audio_extension,
@@ -270,6 +279,7 @@ async def get_meeting(
         mime_type=meeting.mime_type,
         duration_seconds=meeting.duration_seconds,
         normalized_audio_path=meeting.normalized_audio_path,
+        speaker_map_json=meeting.speaker_map_json or {},
         created_at=meeting.created_at,
         updated_at=meeting.updated_at,
         status=latest_job.status if latest_job else "completed",
@@ -278,6 +288,148 @@ async def get_meeting(
         topic_segments=meeting.topic_segments,
         analysis=meeting.analysis
     )
+
+
+@router.patch("/{meeting_id}", response_model=MeetingResponse)
+async def update_meeting_title(
+    meeting_id: str,
+    payload: MeetingTitleUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    meeting = await _get_owned_meeting(meeting_id, current_user.id, db)
+    meeting.title = payload.title.strip()
+    await db.commit()
+    await db.refresh(meeting)
+    return meeting
+
+
+@router.patch("/{meeting_id}/speakers")
+async def rename_meeting_speakers(
+    meeting_id: str,
+    payload: SpeakerRenameRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Persist speaker rename mapping and propagate it across transcript, summary, action items, and graph nodes."""
+    meeting = await _get_owned_meeting(meeting_id, current_user.id, db)
+    clean_map = {k.strip(): v.strip() for k, v in payload.mapping.items() if k.strip() and v.strip()}
+    if not clean_map:
+        raise HTTPException(status_code=400, detail="Speaker mapping cannot be empty")
+
+    existing_map = dict(meeting.speaker_map_json or {})
+    existing_map.update(clean_map)
+    meeting.speaker_map_json = existing_map
+
+    def _map_name(name: Optional[str]) -> Optional[str]:
+        if not name:
+            return name
+        return clean_map.get(name, name)
+
+    segs_res = await db.execute(select(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id))
+    for seg in segs_res.scalars().all():
+        if seg.speaker in clean_map:
+            seg.speaker = clean_map[seg.speaker]
+
+    analysis_res = await db.execute(select(MeetingAnalysis).where(MeetingAnalysis.meeting_id == meeting_id))
+    analysis = analysis_res.scalar_one_or_none()
+    if analysis:
+        if isinstance(analysis.decisions_json, list):
+            analysis.decisions_json = [
+                {**d, "speaker": _map_name(d.get("speaker"))} if isinstance(d, dict) else d
+                for d in analysis.decisions_json
+            ]
+        if isinstance(analysis.action_items_json, list):
+            analysis.action_items_json = [
+                {**a, "owner": _map_name(a.get("owner"))} if isinstance(a, dict) else a
+                for a in analysis.action_items_json
+            ]
+        if isinstance(analysis.open_questions_json, list):
+            analysis.open_questions_json = [
+                {**q, "raised_by": _map_name(q.get("raised_by"))} if isinstance(q, dict) else q
+                for q in analysis.open_questions_json
+            ]
+        if isinstance(analysis.graph_json, dict):
+            nodes = analysis.graph_json.get("nodes", [])
+            updated_nodes = []
+            for n in nodes:
+                if isinstance(n, dict):
+                    n_copy = dict(n)
+                    if n_copy.get("speaker") in clean_map:
+                        n_copy["speaker"] = clean_map[n_copy["speaker"]]
+                    label = n_copy.get("label", "")
+                    for old_spk, new_spk in clean_map.items():
+                        if old_spk in label:
+                            label = label.replace(old_spk, new_spk)
+                    n_copy["label"] = label
+                    updated_nodes.append(n_copy)
+                else:
+                    updated_nodes.append(n)
+            analysis.graph_json = {**analysis.graph_json, "nodes": updated_nodes}
+
+    await db.commit()
+    return {"status": "ok", "speaker_map_json": existing_map}
+
+
+@router.patch("/{meeting_id}/segments/{segment_id}", response_model=TranscriptSegmentResponse)
+async def update_transcript_segment(
+    meeting_id: str,
+    segment_id: str,
+    payload: TranscriptSegmentUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_owned_meeting(meeting_id, current_user.id, db)
+    res = await db.execute(
+        select(TranscriptSegment).where(
+            TranscriptSegment.id == segment_id,
+            TranscriptSegment.meeting_id == meeting_id,
+        )
+    )
+    segment = res.scalar_one_or_none()
+    if not segment:
+        raise HTTPException(status_code=404, detail="Transcript segment not found")
+
+    segment.text = payload.text.strip()
+    segment.is_edited = True
+    await db.commit()
+    await db.refresh(segment)
+    return segment
+
+
+@router.patch("/{meeting_id}/analysis", response_model=MeetingAnalysisResponse)
+async def update_meeting_analysis(
+    meeting_id: str,
+    payload: MeetingAnalysisUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    await _get_owned_meeting(meeting_id, current_user.id, db)
+    res = await db.execute(
+        select(MeetingAnalysis).where(MeetingAnalysis.meeting_id == meeting_id)
+    )
+    analysis = res.scalar_one_or_none()
+    if not analysis:
+        raise HTTPException(status_code=404, detail="Meeting analysis not found")
+
+    edited = dict(analysis.edited_fields_json or {})
+    if payload.executive_summary is not None:
+        analysis.executive_summary = payload.executive_summary.strip()
+        edited["executive_summary"] = True
+    if payload.decisions_json is not None:
+        analysis.decisions_json = payload.decisions_json
+        edited["decisions_json"] = True
+    if payload.action_items_json is not None:
+        analysis.action_items_json = payload.action_items_json
+        edited["action_items_json"] = True
+    if payload.open_questions_json is not None:
+        analysis.open_questions_json = payload.open_questions_json
+        edited["open_questions_json"] = True
+
+    analysis.edited_fields_json = edited
+    await db.commit()
+    await db.refresh(analysis)
+    return analysis
 
 
 @router.delete("/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)

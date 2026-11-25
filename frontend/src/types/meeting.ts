@@ -13,6 +13,7 @@ export interface TranscriptSegment {
     probability?: number | null;
   }> | null;
   segment_order: number;
+  is_edited?: boolean;
 }
 
 export type float = number;
@@ -90,6 +91,7 @@ export interface MeetingAnalysis {
   graph_type: 'flowchart' | 'mindmap';
   graph_json: VisualGraph;
   validation_attempts: number;
+  edited_fields_json?: Record<string, boolean> | null;
   created_at: string;
   updated_at: string;
 }
@@ -102,6 +104,7 @@ export interface TopicSegment {
   start_time: number;
   end_time: number;
   segment_order: number;
+  is_edited?: boolean;
 }
 
 export interface Meeting {
@@ -119,9 +122,26 @@ export interface Meeting {
 
 export interface MeetingDetail extends Meeting {
   normalized_audio_path?: string | null;
+  speaker_map_json?: Record<string, string> | null;
   transcript_segments: TranscriptSegment[];
   topic_segments: TopicSegment[];
   analysis?: MeetingAnalysis | null;
+}
+
+export interface AskCitation {
+  index: number;
+  meeting_id: string;
+  meeting_title: string;
+  segment_id: string;
+  title: string;
+  start_time: number;
+  end_time: number;
+  excerpt: string;
+}
+
+export interface AskResponse {
+  answer: string;
+  citations: AskCitation[];
 }
 
 export interface JobProgress {

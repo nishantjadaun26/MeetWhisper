@@ -2271,3 +2271,14 @@ export default function App() {
 - **Observability & Readiness**: Added structured JSON logging with `X-Request-ID` (`backend/app/core/logging.py`, `RequestIDMiddleware`), optional Sentry initialization (`SENTRY_DSN`), and `/api/ready` readiness probe checking DB, storage, and Redis.
 - **CI/CD, Production Docker & Model Defaults**: Added `.github/workflows/ci.yml`, `.github/workflows/docker.yml`, `.pre-commit-config.yaml`, non-root `backend/Dockerfile` and `frontend/Dockerfile`, `docker-compose.prod.yml`, and `Caddyfile`. Updated default `GEMINI_MODEL` to `gemini-2.5-flash` (and `OPENAI_MODEL=gpt-4o-mini`) in `config.py` and `.env.example`.
 - **Verification**: `python -m pytest backend/tests -v` (25 passed) and `cd frontend && npm run build` (passed).
+
+
+---
+
+## Phase 3 Summary — Product Features
+
+- **Live in-browser recording**: Added a **Record Live** mode in `UploadModal.tsx` using `MediaRecorder` with Microphone and Tab/Screen audio (`getDisplayMedia`), live `MM:SS` timer, Web Audio `AnalyserNode` level meter, Pause/Resume/Stop controls, `<audio>` preview, permission error handling, and upload through the existing pipeline.
+- **Speaker naming & diarization UX**: Wired `ENABLE_DIARIZATION` and `HF_TOKEN` pass-through in `docker-compose.yml`, exposed `diarization_enabled` in `/api/health`, added a clear UI notice in `TranscriptViewer.tsx` when diarization is off, and implemented `PATCH /api/meetings/{id}/speakers` persisting `speaker_map_json` across transcript segments, summary decisions, action item owners, open questions, exports, and graph nodes.
+- **Ask-your-meeting chat (RAG)**: Added `POST /api/meetings/{id}/ask` and `POST /api/ask` (`backend/app/api/routes/ask.py`) with pgvector / semantic topic retrieval scoped to the authenticated user, SSE streaming support, explicit "I don't know" guardrails when context does not support an answer, and `AskPanel.tsx` in the Studio with clickable timestamped citations.
+- **Editable output**: Added `PATCH /api/meetings/{id}`, `PATCH /api/meetings/{id}/segments/{segment_id}`, and `PATCH /api/meetings/{id}/analysis` with `is_edited` / `edited_fields_json` visual badges in `TranscriptViewer.tsx`, `StructuredSummary.tsx`, and the Studio header while preserving original timestamps and grounding.
+- **Verification**: `python -m pytest backend/tests -v` (28 passed) and `cd frontend && npm run build` (passed).

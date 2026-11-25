@@ -48,6 +48,8 @@ services:
       - UPLOAD_DIR=/app/uploads
       - TRANSCRIBER_ENGINE=mock
       - LLM_PROVIDER=mock
+      - ENABLE_DIARIZATION=${ENABLE_DIARIZATION:-false}
+      - HF_TOKEN=${HF_TOKEN:-}
     volumes:
       - ./backend:/app
       - uploads_data:/app/uploads
@@ -72,6 +74,8 @@ services:
       - UPLOAD_DIR=/app/uploads
       - TRANSCRIBER_ENGINE=mock
       - LLM_PROVIDER=mock
+      - ENABLE_DIARIZATION=${ENABLE_DIARIZATION:-false}
+      - HF_TOKEN=${HF_TOKEN:-}
     volumes:
       - ./backend:/app
       - uploads_data:/app/uploads

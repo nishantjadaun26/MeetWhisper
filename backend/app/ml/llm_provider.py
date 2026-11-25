@@ -17,6 +17,11 @@ class BaseLLMProvider(ABC):
         """Generates structured JSON object adhering to the specified schema."""
         pass
 
+    async def generate_text(self, prompt: str, system_prompt: Optional[str] = None) -> str:
+        """Generates a grounded plain-text response (used for Ask-Your-Meeting RAG)."""
+        data = await self.generate_json(prompt, system_prompt)
+        return str(data.get("answer") or data)
+
 
 class GeminiProvider(BaseLLMProvider):
     async def generate_json(self, prompt: str, system_prompt: Optional[str] = None) -> Dict[str, Any]:
@@ -47,6 +52,22 @@ class GeminiProvider(BaseLLMProvider):
 
         text_content = data["candidates"][0]["content"]["parts"][0]["text"]
         return json.loads(text_content)
+
+    async def generate_text(self, prompt: str, system_prompt: Optional[str] = None) -> str:
+        if not settings.GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY is not configured.")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+        contents = []
+        if system_prompt:
+            contents.append({"role": "user", "parts": [{"text": f"SYSTEM INSTRUCTIONS:\n{system_prompt}"}]})
+            contents.append({"role": "model", "parts": [{"text": "Understood."}]})
+        contents.append({"role": "user", "parts": [{"text": prompt}]})
+        body = {"contents": contents, "generationConfig": {"temperature": 0.2}}
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            resp = await client.post(url, json=body)
+            resp.raise_for_status()
+            data = resp.json()
+        return data["candidates"][0]["content"]["parts"][0]["text"]
 
 
 class OpenAIProvider(BaseLLMProvider):
@@ -79,6 +100,22 @@ class OpenAIProvider(BaseLLMProvider):
 
         raw_json = data["choices"][0]["message"]["content"]
         return json.loads(raw_json)
+
+    async def generate_text(self, prompt: str, system_prompt: Optional[str] = None) -> str:
+        if not settings.OPENAI_API_KEY:
+            raise RuntimeError("OPENAI_API_KEY is not configured.")
+        url = "https://api.openai.com/v1/chat/completions"
+        headers = {"Authorization": f"Bearer {settings.OPENAI_API_KEY}", "Content-Type": "application/json"}
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
+        payload = {"model": settings.OPENAI_MODEL, "messages": messages, "temperature": 0.2}
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+        return data["choices"][0]["message"]["content"]
 
 
 class OllamaProvider(BaseLLMProvider):

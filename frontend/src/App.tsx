@@ -9,7 +9,11 @@ import {
   fetchCurrentUser,
   logoutUser,
   deleteAccount,
-  fetchHealth
+  fetchHealth,
+  updateMeetingTitle,
+  renameSpeakers,
+  updateTranscriptSegment,
+  updateMeetingAnalysis
 } from './services/api';
 import { Meeting, MeetingDetail } from './types/meeting';
 import { User } from './types/auth';
@@ -22,6 +26,7 @@ import { GraphCanvas } from './components/GraphCanvas';
 import { UploadModal } from './components/UploadModal';
 import { ExportModal } from './components/ExportModal';
 import { AuthModal, AuthModalMode } from './components/AuthModal';
+import { AskPanel } from './components/AskPanel';
 import { Logo } from './components/Logo';
 import { formatTime } from './utils/format';
 import {
@@ -39,7 +44,11 @@ import {
   Columns2,
   LogIn,
   LogOut,
-  Trash2
+  Trash2,
+  Sparkles,
+  Pencil,
+  Check,
+  X
 } from 'lucide-react';
 
 export default function App() {
@@ -47,7 +56,10 @@ export default function App() {
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | undefined>();
   const [currentMeeting, setCurrentMeeting] = useState<MeetingDetail | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
-  const [studioLayout, setStudioLayout] = useState<'notes' | 'flowchart' | 'split'>('notes');
+  const [studioLayout, setStudioLayout] = useState<'notes' | 'flowchart' | 'split' | 'ask'>('notes');
+  const [diarizationEnabled, setDiarizationEnabled] = useState(true);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -152,7 +164,12 @@ export default function App() {
 
     const initAuthAndData = async () => {
       fetchHealth()
-        .then((h) => setIsMockMode(Boolean(h.mock_mode)))
+        .then((h) => {
+          setIsMockMode(Boolean(h.mock_mode));
+          if (typeof h.diarization_enabled === 'boolean') {
+            setDiarizationEnabled(h.diarization_enabled);
+          }
+        })
         .catch(() => {});
 
       try {
@@ -299,6 +316,45 @@ export default function App() {
     setSelectedMeetingId(id);
     loadMeetingDetail(id);
     setViewMode('studio');
+  };
+
+  const handleSaveMeetingTitle = async () => {
+    if (!currentMeeting || !titleDraft.trim()) return;
+    try {
+      const updated = await updateMeetingTitle(currentMeeting.id, titleDraft.trim());
+      setCurrentMeeting({ ...currentMeeting, title: updated.title });
+      setMeetings((prev) => prev.map((m) => (m.id === updated.id ? { ...m, title: updated.title } : m)));
+      setIsEditingTitle(false);
+    } catch (e: any) {
+      alert(e.message || 'Failed to update title');
+    }
+  };
+
+  const handleRenameSpeakers = async (mapping: Record<string, string>) => {
+    if (!currentMeeting) return;
+    await renameSpeakers(currentMeeting.id, mapping);
+    await loadMeetingDetail(currentMeeting.id);
+  };
+
+  const handleEditSegment = async (segmentId: string, newText: string) => {
+    if (!currentMeeting) return;
+    const updatedSeg = await updateTranscriptSegment(currentMeeting.id, segmentId, newText);
+    setCurrentMeeting((prev) =>
+      prev
+        ? {
+            ...prev,
+            transcript_segments: prev.transcript_segments.map((s) =>
+              s.id === segmentId ? updatedSeg : s
+            ),
+          }
+        : prev
+    );
+  };
+
+  const handleUpdateAnalysis = async (patch: any) => {
+    if (!currentMeeting) return;
+    const updatedAnalysis = await updateMeetingAnalysis(currentMeeting.id, patch);
+    setCurrentMeeting((prev) => (prev ? { ...prev, analysis: updatedAnalysis } : prev));
   };
 
   const handleVerifyDemoClick = (index: number, time: string, speaker: string, text: string) => {
@@ -505,9 +561,49 @@ export default function App() {
                         <span>Audio</span>
                       </span>
                     )}
-                    <span className="font-medium text-[var(--text-primary)] max-w-[280px] truncate">
-                      {currentMeeting.title}
-                    </span>
+                    {isEditingTitle ? (
+                      <div className="flex items-center space-x-1.5">
+                        <input
+                          type="text"
+                          value={titleDraft}
+                          onChange={(e) => setTitleDraft(e.target.value)}
+                          className="h-7 w-48 rounded border border-[var(--accent-cyan)] bg-[var(--input-bg)] px-2 text-xs text-[var(--text-primary)] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveMeetingTitle}
+                          className="text-[var(--accent-cyan)] hover:opacity-80"
+                          title="Save title"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingTitle(false)}
+                          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          title="Cancel"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center space-x-1.5">
+                        <span className="font-medium text-[var(--text-primary)] max-w-[280px] truncate">
+                          {currentMeeting.title}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTitleDraft(currentMeeting.title);
+                            setIsEditingTitle(true);
+                          }}
+                          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                          title="Rename meeting"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                     <span className="flex items-center rounded bg-[var(--card-hover-bg)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] border border-[var(--border)]">
                       <Clock className="mr-1 h-2.5 w-2.5 text-[var(--text-secondary)]" />
                       {formatTime(currentMeeting.duration_seconds)}
@@ -552,6 +648,17 @@ export default function App() {
                     >
                       <Columns2 className="h-3 w-3 text-[var(--accent-violet)]" />
                       <span>Split View</span>
+                    </button>
+                    <button
+                      onClick={() => setStudioLayout('ask')}
+                      className={`flex items-center space-x-1.5 rounded-md px-2.5 py-1 transition whitespace-nowrap ${
+                        studioLayout === 'ask'
+                          ? 'bg-[var(--card-hover-bg)] text-[var(--text-primary)] font-medium shadow-sm border border-[var(--accent-cyan)]/40'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent'
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3 text-[var(--accent-cyan)]" />
+                      <span>Ask AI</span>
                     </button>
                   </div>
 
@@ -635,6 +742,7 @@ export default function App() {
                           }}
                           onGenerateNotes={() => handleGenerateArtifact('notes')}
                           isGenerating={isGeneratingArtifact}
+                          onUpdateAnalysis={handleUpdateAnalysis}
                         />
                       ) : (
                         <div className="flex h-full flex-col items-center justify-center p-8 text-center text-xs text-[var(--text-secondary)]/50">
@@ -642,6 +750,39 @@ export default function App() {
                         </div>
                       )}
                     </div>
+                  </div>
+                </div>
+              ) : studioLayout === 'ask' ? (
+                /* ASK-YOUR-MEETING RAG CHAT */
+                <div key="studio-ask" className="grid grid-cols-1 lg:grid-cols-12 flex-1 overflow-hidden p-3 gap-3 animate-fade">
+                  <div className="lg:col-span-5 flex flex-col space-y-3 overflow-hidden">
+                    <AudioPlayer
+                      ref={audioPlayerRef}
+                      audioUrl={getAudioUrl(currentMeeting.id)}
+                      duration={currentMeeting.duration_seconds}
+                      onTimeUpdate={(time) => setCurrentTime(time)}
+                    />
+                    <div className="flex-1 overflow-hidden">
+                      <TranscriptViewer
+                        segments={currentMeeting.transcript_segments || []}
+                        currentTime={currentTime}
+                        onSeek={handleSeek}
+                        diarizationEnabled={diarizationEnabled}
+                        onRenameSpeakers={handleRenameSpeakers}
+                        onEditSegment={handleEditSegment}
+                      />
+                    </div>
+                  </div>
+                  <div className="lg:col-span-7 h-full overflow-hidden">
+                    <AskPanel
+                      meetingId={currentMeeting.id}
+                      meetingTitle={currentMeeting.title}
+                      onSeek={handleSeek}
+                      onOpenMeeting={async (mId, seekTime) => {
+                        await loadMeetingDetail(mId);
+                        setTimeout(() => handleSeek(seekTime), 150);
+                      }}
+                    />
                   </div>
                 </div>
               ) : (
@@ -709,6 +850,9 @@ export default function App() {
                         segments={currentMeeting.transcript_segments || []}
                         currentTime={currentTime}
                         onSeek={handleSeek}
+                        diarizationEnabled={diarizationEnabled}
+                        onRenameSpeakers={handleRenameSpeakers}
+                        onEditSegment={handleEditSegment}
                       />
                     </div>
                   </div>
@@ -744,6 +888,7 @@ export default function App() {
                           onSeek={handleSeek}
                           onGenerateNotes={() => handleGenerateArtifact('notes')}
                           isGenerating={isGeneratingArtifact}
+                          onUpdateAnalysis={handleUpdateAnalysis}
                         />
                       ) : (
                         <div className="flex h-full flex-col items-center justify-center p-8 text-center text-xs text-[var(--text-secondary)]/50">
