@@ -262,6 +262,29 @@ async def delete_my_account(
     return {"status": "ok", "message": "Account and all associated data permanently deleted"}
 
 
+@router.put("/webhook")
+async def update_webhook_settings(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services.webhook import validate_webhook_url
+    url = (payload.get("webhook_url") or "").strip()
+    secret = (payload.get("webhook_secret") or "").strip() or None
+    if url:
+        try:
+            url = validate_webhook_url(url)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        current_user.webhook_url = url
+        current_user.webhook_secret = secret
+    else:
+        current_user.webhook_url = None
+        current_user.webhook_secret = None
+    await db.commit()
+    return {"status": "ok", "webhook_url": current_user.webhook_url}
+
+
 @router.post("/logout")
 async def logout_user(
     request: Request,

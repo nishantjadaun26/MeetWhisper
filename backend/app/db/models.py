@@ -29,6 +29,9 @@ class User(Base):
     google_sub: Mapped[Optional[str]] = mapped_column(String(255), unique=True, nullable=True)
     avatar_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    plan: Mapped[str] = mapped_column(String(20), nullable=False, default="free")
+    webhook_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    webhook_secret: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
@@ -80,6 +83,9 @@ class Meeting(Base):
     duration_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     normalized_audio_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     speaker_map_json: Mapped[Optional[Any]] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True, default=dict)
+    detected_language: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    tags_json: Mapped[Optional[Any]] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True, default=list)
+    folder: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
@@ -190,3 +196,15 @@ class TopicSegment(Base):
     __table_args__ = (
         Index("idx_topic_segments_meeting_order", "meeting_id", "segment_order"),
     )
+
+
+class ShareLink(Base):
+    __tablename__ = "share_links"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    meeting_id: Mapped[str] = mapped_column(String(36), ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    token: Mapped[str] = mapped_column(String(96), unique=True, index=True, nullable=False)
+    include_audio: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

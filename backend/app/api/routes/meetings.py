@@ -296,6 +296,33 @@ async def get_meeting(
     )
 
 
+@router.post("/bulk-delete", status_code=status.HTTP_200_OK)
+async def bulk_delete_meetings(
+    payload: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    ids = payload.get("meeting_ids") or []
+    if not isinstance(ids, list):
+        raise HTTPException(status_code=400, detail="meeting_ids must be a list")
+    deleted = 0
+    for mid in ids:
+        res = await db.execute(
+            select(Meeting).where(
+                Meeting.id == mid,
+                Meeting.user_id == current_user.id,
+                Meeting.is_hidden == False,  # noqa: E712
+            )
+        )
+        m = res.scalar_one_or_none()
+        if m:
+            storage_service.delete_meeting_files(m.id)
+            await db.delete(m)
+            deleted += 1
+    await db.commit()
+    return {"deleted": deleted}
+
+
 @router.patch("/{meeting_id}", response_model=MeetingResponse)
 async def update_meeting_title(
     meeting_id: str,

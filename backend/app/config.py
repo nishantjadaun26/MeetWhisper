@@ -53,6 +53,14 @@ class Settings(BaseSettings):
     SENTRY_DSN: str = ""
     LOG_FORMAT: str = "json"  # json | text
 
+    # Billing & Usage Limits
+    BILLING_ENABLED: bool = False
+    STRIPE_SECRET_KEY: str = ""
+    STRIPE_WEBHOOK_SECRET: str = ""
+    STRIPE_PRO_PRICE_ID: str = ""
+    FREE_MONTHLY_MINUTES: int = 120
+    PRO_MONTHLY_MINUTES: int = 2000
+
     # Database & Cache
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/meetwhisper"
     TEST_DATABASE_URL: str = "sqlite+aiosqlite:///:memory:"
