@@ -23,7 +23,7 @@ MeetWhisper is a full-stack AI/ML speech and meeting intelligence web applicatio
    - Detects natural topic boundaries using cosine-similarity drops between adjacent segment embeddings rather than arbitrary character slicing.
 
 5. **Schema-Enforced Extraction & Adaptive Visual Graphs:**
-   - Pluggable `LLMProvider` supporting Google Gemini API (`gemini-1.5-flash`), OpenAI API (`gpt-4o-mini`), and local Ollama (`llama3.2`).
+   - Pluggable `LLMProvider` supporting Google Gemini API (`gemini-2.5-flash`), OpenAI API (`gpt-4o-mini` / `gpt-4.1-mini`), and local Ollama (`llama3.2`).
    - Enforces strict Pydantic v2 schemas for Executive Summaries, Key Decisions, Action Items (with owners and deadlines), Open Questions, and Visual Graphs.
    - Generates chronological **flowcharts** for interactive discussions/debates or hierarchical **mind maps** for lectures and single-speaker presentations.
    - Deterministic Graph Validator verifies node existence, valid timestamp bounds, and edge reference integrity with an automated repair loop.
@@ -37,6 +37,12 @@ MeetWhisper is a full-stack AI/ML speech and meeting intelligence web applicatio
 
 8. **Export Formats:**
    - One-click export to Markdown summaries (`.md`), Mermaid diagrams (`.mmd`), and raw JSON (`.json`).
+
+9. **Live Browser Recording, Speaker Renaming, Ask-AI RAG & Editable Outputs:**
+   - Record microphone or tab/screen audio directly in the browser (`UploadModal`).
+   - Rename speakers (`SPEAKER_A` &rarr; `"Priya"`) per meeting, propagating across transcripts, summaries, action items, exports, and flowcharts.
+   - Ask natural-language questions against a single meeting or all your recordings (`POST /api/meetings/{id}/ask`, `POST /api/ask`) with streaming citations.
+   - Edit meeting titles, transcript segments, overview, action items, and open questions while preserving timestamps.
 
 ---
 
@@ -109,9 +115,9 @@ cp .env.example .env
 |---|---|---|---|
 | `LLM_PROVIDER` | `gemini`, `openai`, `ollama`, `mock` | `gemini` | Intelligence extraction provider |
 | `GEMINI_API_KEY` | `<string>` | `""` | Google Gemini API key |
-| `GEMINI_MODEL` | `gemini-1.5-flash`, `gemini-1.5-pro` | `gemini-1.5-flash` | Gemini model |
+| `GEMINI_MODEL` | `gemini-2.5-flash`, `gemini-2.5-pro` | `gemini-2.5-flash` | Configurable Gemini model |
 | `OPENAI_API_KEY` | `<string>` | `""` | OpenAI API key |
-| `OPENAI_MODEL` | `gpt-4o-mini`, `gpt-4o` | `gpt-4o-mini` | OpenAI model |
+| `OPENAI_MODEL` | `gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4o` | `gpt-4o-mini` | Configurable OpenAI model |
 | `OLLAMA_BASE_URL` | `<url>` | `http://localhost:11434` | Ollama host endpoint |
 | `OLLAMA_MODEL` | `<string>` | `llama3.2` | Ollama model tag |
 
@@ -129,7 +135,19 @@ docker-compose up --build
 
 - **Frontend:** [http://localhost:5173](http://localhost:5173)
 - **Backend API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs)
-- **Health Check:** [http://localhost:8000/api/health](http://localhost:8000/api/health)
+- **Health / Readiness:** [http://localhost:8000/api/health](http://localhost:8000/api/health) &middot; [http://localhost:8000/api/ready](http://localhost:8000/api/ready)
+
+### Production Deployment
+
+For production, use `docker-compose.prod.yml` (includes Caddy reverse proxy with HTTPS, non-root containers, Alembic migrations on boot, Celery workers, and healthchecks):
+
+1. Configure `.env` with `ENVIRONMENT=production`, a 32+ character `SECRET_KEY`, `POSTGRES_PASSWORD`, `SITE_ADDRESS=your-domain.com`, and real `TRANSCRIBER_ENGINE` / `LLM_PROVIDER` API keys (mock engines are rejected at startup in production).
+2. Optionally configure `STORAGE_BACKEND=s3` (AWS S3 or Cloudflare R2), `RETENTION_DAYS`, `SMTP_*` for email verification/reset, and `SENTRY_DSN`.
+3. Launch:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
 
 ### Method 2: Local Development
 

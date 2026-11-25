@@ -2292,3 +2292,11 @@ export default function App() {
 - **Error boundaries & non-blocking feedback**: Added `frontend/src/components/ErrorBoundary.tsx` wrapping the application and added non-blocking toast notifications (`toast` state) plus `Escape` key modal dismissal.
 - **API pagination**: Added `limit` (1–200, default 50) and `offset` pagination query parameters on `GET /api/meetings`.
 - **Verification**: `python -m pytest backend/tests -v` (28 passed) and `cd frontend && npm run build` (passed).
+
+
+---
+
+## Phase 5 Summary — Documentation & Launch Readiness
+
+- **Documentation**: Updated `README.md` with current model defaults (`gemini-2.5-flash`, `gpt-4o-mini`), configurable model guidance, production deployment instructions (`docker-compose.prod.yml`, `Caddyfile`, `ENVIRONMENT=production` requirements), and Phase 1–4 capabilities (cookie/CSRF auth, S3/R2 storage, live recording, speaker renaming, Ask-AI RAG, and editable outputs).
+- **Final Verification**: `python -m pytest backend/tests -v` and `cd frontend && npm run build` verified after final edits.
