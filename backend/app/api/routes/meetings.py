@@ -230,14 +230,20 @@ async def generate_artifact_on_demand(
 
 @router.get("", response_model=List[MeetingResponse])
 async def list_meetings(
+    limit: int = 50,
+    offset: int = 0,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
     stmt = (
         select(Meeting)
         .where(Meeting.user_id == current_user.id, Meeting.is_hidden == False)  # noqa: E712
         .options(selectinload(Meeting.jobs))
         .order_by(desc(Meeting.created_at))
+        .offset(safe_offset)
+        .limit(safe_limit)
     )
     result = await db.execute(stmt)
     meetings = result.scalars().all()

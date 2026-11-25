@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   fetchMeetings,
   fetchMeetingDetail,
@@ -22,12 +22,22 @@ import { AudioPlayer, AudioPlayerHandle } from './components/AudioPlayer';
 import { VideoPlayer, VideoPlayerHandle } from './components/VideoPlayer';
 import { TranscriptViewer } from './components/TranscriptViewer';
 import { StructuredSummary } from './components/StructuredSummary';
-import { GraphCanvas } from './components/GraphCanvas';
-import { UploadModal } from './components/UploadModal';
-import { ExportModal } from './components/ExportModal';
 import { AuthModal, AuthModalMode } from './components/AuthModal';
-import { AskPanel } from './components/AskPanel';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Logo } from './components/Logo';
+
+const GraphCanvas = lazy(() =>
+  import('./components/GraphCanvas').then((m) => ({ default: m.GraphCanvas }))
+);
+const UploadModal = lazy(() =>
+  import('./components/UploadModal').then((m) => ({ default: m.UploadModal }))
+);
+const ExportModal = lazy(() =>
+  import('./components/ExportModal').then((m) => ({ default: m.ExportModal }))
+);
+const AskPanel = lazy(() =>
+  import('./components/AskPanel').then((m) => ({ default: m.AskPanel }))
+);
 import { formatTime } from './utils/format';
 import {
   Share2,
@@ -60,6 +70,26 @@ export default function App() {
   const [diarizationEnabled, setDiarizationEnabled] = useState(true);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
+  const [toast, setToast] = useState<{ type: 'error' | 'info'; message: string } | null>(null);
+
+  const showToast = (message: string, type: 'error' | 'info' = 'info') => {
+    setToast({ type, message });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.message === message ? null : prev));
+    }, 4500);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsUploadOpen(false);
+        setIsExportOpen(false);
+        setIsAuthOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -367,7 +397,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[var(--bg)] text-[var(--text-primary)] font-sans antialiased selection:bg-[var(--accent-cyan)]/20 selection:text-[var(--accent-cyan)]">
+      <ErrorBoundary>
+      <div className="min-h-screen w-full bg-[var(--bg)] text-[var(--text-primary)] font-sans antialiased selection:bg-[var(--accent-cyan)]/20 selection:text-[var(--accent-cyan)]">
       {isMockMode && (
         <div className="w-full border-b border-amber-500/30 bg-amber-500/10 px-4 py-1.5 text-center text-xs font-mono text-amber-300">
           Demo mode: using mock AI (configure real transcription/LLM keys for production)
@@ -684,6 +715,7 @@ export default function App() {
                 /* FULL-SCREEN FLOWCHART ONLY */
                 <div key="studio-flowchart-full" className="flex flex-1 overflow-hidden p-3 animate-fade">
                   <div className="h-full w-full">
+                    <Suspense fallback={<div className="flex h-full items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-[var(--accent-cyan)]" /></div>}>
                     <GraphCanvas
                       graph={currentMeeting.analysis?.graph_json || { nodes: [], edges: [] }}
                       graphType={currentMeeting.analysis?.graph_type}
@@ -696,6 +728,7 @@ export default function App() {
                       onGenerateFlowchart={() => handleGenerateArtifact('flowchart')}
                       isGenerating={isGeneratingArtifact}
                     />
+                    </Suspense>
                   </div>
                 </div>
               ) : studioLayout === 'split' ? (
@@ -703,6 +736,7 @@ export default function App() {
                 <div key="studio-split" className="grid grid-cols-1 lg:grid-cols-2 flex-1 overflow-hidden p-3 gap-3 animate-fade">
                   {/* Left Half: Flowchart */}
                   <div className="h-full min-h-[360px] w-full overflow-hidden">
+                    <Suspense fallback={<div className="flex h-full items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-[var(--accent-cyan)]" /></div>}>
                     <GraphCanvas
                       graph={currentMeeting.analysis?.graph_json || { nodes: [], edges: [] }}
                       graphType={currentMeeting.analysis?.graph_type}
@@ -715,6 +749,7 @@ export default function App() {
                       onGenerateFlowchart={() => handleGenerateArtifact('flowchart')}
                       isGenerating={isGeneratingArtifact}
                     />
+                    </Suspense>
                   </div>
 
                   {/* Right Half: Structured Notes */}
@@ -774,6 +809,7 @@ export default function App() {
                     </div>
                   </div>
                   <div className="lg:col-span-7 h-full overflow-hidden">
+                    <Suspense fallback={<div className="flex h-full items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-[var(--accent-cyan)]" /></div>}>
                     <AskPanel
                       meetingId={currentMeeting.id}
                       meetingTitle={currentMeeting.title}
@@ -783,6 +819,7 @@ export default function App() {
                         setTimeout(() => handleSeek(seekTime), 150);
                       }}
                     />
+                    </Suspense>
                   </div>
                 </div>
               ) : (
@@ -1616,19 +1653,26 @@ export default function App() {
       )}
 
       {/* Upload Modal */}
-      <UploadModal
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-        onUploadSuccess={(newId) => loadMeetings(newId)}
-      />
+      <Suspense fallback={null}>
+        <UploadModal
+          isOpen={isUploadOpen}
+          onClose={() => setIsUploadOpen(false)}
+          onUploadSuccess={(newId) => {
+            showToast('Recording processed successfully!', 'info');
+            loadMeetings(newId);
+          }}
+        />
+      </Suspense>
 
       {/* Export Modal */}
       {currentMeeting && (
-        <ExportModal
-          isOpen={isExportOpen}
-          onClose={() => setIsExportOpen(false)}
-          meeting={currentMeeting}
-        />
+        <Suspense fallback={null}>
+          <ExportModal
+            isOpen={isExportOpen}
+            onClose={() => setIsExportOpen(false)}
+            meeting={currentMeeting}
+          />
+        </Suspense>
       )}
 
       {/* Auth Modal */}
@@ -1652,6 +1696,28 @@ export default function App() {
           }
         }}
       />
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-50 flex items-center space-x-2 rounded-xl border px-4 py-2.5 text-xs font-mono shadow-xl backdrop-blur-md animate-slide-up ${
+            toast.type === 'error'
+              ? 'border-red-500/40 bg-red-950/90 text-red-200'
+              : 'border-[var(--accent-cyan)]/40 bg-[var(--panel-bg)] text-[var(--text-primary)]'
+          }`}
+        >
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
     </div>
+    </ErrorBoundary>
   );
 }

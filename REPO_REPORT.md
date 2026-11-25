@@ -2282,3 +2282,13 @@ export default function App() {
 - **Ask-your-meeting chat (RAG)**: Added `POST /api/meetings/{id}/ask` and `POST /api/ask` (`backend/app/api/routes/ask.py`) with pgvector / semantic topic retrieval scoped to the authenticated user, SSE streaming support, explicit "I don't know" guardrails when context does not support an answer, and `AskPanel.tsx` in the Studio with clickable timestamped citations.
 - **Editable output**: Added `PATCH /api/meetings/{id}`, `PATCH /api/meetings/{id}/segments/{segment_id}`, and `PATCH /api/meetings/{id}/analysis` with `is_edited` / `edited_fields_json` visual badges in `TranscriptViewer.tsx`, `StructuredSummary.tsx`, and the Studio header while preserving original timestamps and grounding.
 - **Verification**: `python -m pytest backend/tests -v` (28 passed) and `cd frontend && npm run build` (passed).
+
+
+---
+
+## Phase 4 Summary — Performance & UX Polish
+
+- **Code-splitting & lazy loading**: Lazy-loaded heavy Studio and modal bundles (`GraphCanvas`, `UploadModal`, `ExportModal`, `AskPanel`) via `React.lazy` and `Suspense` in `App.tsx`, reducing the initial main JS bundle from `633.93 kB` to `316.70 kB` (`86.44 kB` gzip) with zero chunk-size warnings.
+- **Error boundaries & non-blocking feedback**: Added `frontend/src/components/ErrorBoundary.tsx` wrapping the application and added non-blocking toast notifications (`toast` state) plus `Escape` key modal dismissal.
+- **API pagination**: Added `limit` (1–200, default 50) and `offset` pagination query parameters on `GET /api/meetings`.
+- **Verification**: `python -m pytest backend/tests -v` (28 passed) and `cd frontend && npm run build` (passed).
