@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { uploadMeetingAudio, subscribeJobProgress } from '../services/api';
+import { uploadMeetingAudio, subscribeJobProgress, cancelJob } from '../services/api';
 import { JobProgress } from '../types/meeting';
 import {
   UploadCloud,
@@ -43,6 +43,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [isUploading, setIsUploading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [jobProgress, setJobProgress] = useState<JobProgress | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const unsubscribeRef = useRef<(() => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
@@ -82,18 +84,22 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     try {
       const result = await uploadMeetingAudio(file, title, outputMode);
       const { meeting_id, job_id } = result;
+      setActiveJobId(job_id);
 
-      subscribeJobProgress(
+      unsubscribeRef.current = subscribeJobProgress(
         job_id,
         (progress) => {
           setJobProgress(progress);
           if (progress.status === 'completed') {
+            setActiveJobId(null);
             setTimeout(() => {
               onUploadSuccess(meeting_id);
               onClose();
             }, 1000);
-          } else if (progress.status === 'failed') {
-            setErrorMessage(progress.error_message || 'Processing failed');
+          } else if (progress.status === 'failed' || progress.status === 'cancelled') {
+            setActiveJobId(null);
+            setErrorMessage(progress.error_message || (progress.status === 'cancelled' ? 'Processing cancelled' : 'Processing failed'));
+            setIsUploading(false);
           }
         },
         (err) => {
@@ -103,6 +109,20 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to upload media');
       setIsUploading(false);
+    }
+  };
+
+  const handleCancelJob = async () => {
+    if (!activeJobId) return;
+    try {
+      await cancelJob(activeJobId);
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+      setActiveJobId(null);
+      setIsUploading(false);
+      setErrorMessage('Processing cancelled.');
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Could not cancel job');
     }
   };
 
@@ -305,6 +325,16 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{errorMessage}</span>
               </div>
+            )}
+
+            {activeJobId && (
+              <button
+                type="button"
+                onClick={handleCancelJob}
+                className="w-full rounded-lg border border-red-500/30 bg-red-500/10 py-2 text-xs font-mono text-red-400 hover:bg-red-500/20 transition"
+              >
+                Cancel Processing
+              </button>
             )}
           </div>
         )}

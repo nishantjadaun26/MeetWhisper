@@ -2259,3 +2259,15 @@ export default function App() {
 - **Auth hardening**: Upgraded password hashing to Argon2id (`argon2-cffi`) with transparent PBKDF2-SHA256 rehash on login; moved sessions to `httpOnly`, `SameSite=Lax`, `Secure` cookies with refresh token rotation (`/api/auth/refresh`), CSRF double-submit protection (`CSRFMiddleware`), `slowapi` rate limiting, `SecurityHeadersMiddleware`, tightened CORS (no wildcards with credentials), and email verification + password reset flows (`backend/app/services/email.py`, `AuthModal.tsx`).
 - **Upload safety & repo hygiene**: Added magic-byte / `ffmpeg` content validation (`verify_media_file_content`), filename sanitization and path traversal guards (`StorageService`), and per-user file/storage quotas. Updated `.gitignore` and added `SECURITY.md`. No tracked `.db`, `.env`, `uploads/`, or `.hf_cache/` files were found in git history.
 - **Verification**: `python -m pytest backend/tests -v` (20 passed) and `cd frontend && npm run build` (passed).
+
+
+---
+
+## Phase 2 Summary — Infrastructure & Reliability
+
+- **Celery as default worker path**: `trigger_meeting_processing()` now dispatches to Celery (`process_meeting_task.delay`) by default; in-process `asyncio` runs only when `ENVIRONMENT=development` and `INLINE_PROCESSING=true`. Added exponential backoff retries, soft/hard task time limits, `asyncio.wait_for` job timeout, `@worker_ready` orphaned-job recovery, `POST /api/jobs/{id}/cancel`, and a Cancel button in `UploadModal.tsx`.
+- **Storage abstraction & data lifecycle**: Extended `StorageService` (`backend/app/services/storage.py`) with `LocalStorageBackend` and `S3StorageBackend` (`boto3`, supporting AWS S3 / Cloudflare R2) selected via `STORAGE_BACKEND`, preserving HTTP Range (`206 Partial Content`) audio streaming on both backends. Added `RETENTION_DAYS` cleanup (`backend/app/services/retention.py`) and `DELETE /api/auth/me` account/data deletion endpoint + UI.
+- **Database & Alembic**: Added `backend/alembic/versions/002_phase1_phase2_schema_and_indexes.py` covering Phase 1/2 schema columns, foreign-key/query indexes (`meetings.user_id`, `jobs.meeting_id`, `transcript_segments.meeting_id`, `topic_segments.meeting_id`), and a PostgreSQL `pgvector` HNSW index on `topic_segments.embedding`. Removed manual SQLite `ALTER TABLE` statements from `main.py` lifespan.
+- **Observability & Readiness**: Added structured JSON logging with `X-Request-ID` (`backend/app/core/logging.py`, `RequestIDMiddleware`), optional Sentry initialization (`SENTRY_DSN`), and `/api/ready` readiness probe checking DB, storage, and Redis.
+- **CI/CD, Production Docker & Model Defaults**: Added `.github/workflows/ci.yml`, `.github/workflows/docker.yml`, `.pre-commit-config.yaml`, non-root `backend/Dockerfile` and `frontend/Dockerfile`, `docker-compose.prod.yml`, and `Caddyfile`. Updated default `GEMINI_MODEL` to `gemini-2.5-flash` (and `OPENAI_MODEL=gpt-4o-mini`) in `config.py` and `.env.example`.
+- **Verification**: `python -m pytest backend/tests -v` (25 passed) and `cd frontend && npm run build` (passed).

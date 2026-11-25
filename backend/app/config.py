@@ -29,11 +29,29 @@ class Settings(BaseSettings):
     SMTP_FROM_EMAIL: str = "noreply@meetwhisper.local"
 
     # Storage & Quotas
+    STORAGE_BACKEND: str = "local"  # local | s3
     UPLOAD_DIR: str = "./uploads"
+    S3_BUCKET: str = ""
+    S3_REGION: str = "us-east-1"
+    S3_ENDPOINT_URL: str = ""
+    S3_ACCESS_KEY_ID: str = ""
+    S3_SECRET_ACCESS_KEY: str = ""
+    S3_PRESIGNED_URL_TTL: int = 3600
+    RETENTION_DAYS: int = 0  # 0 = disabled
     MAX_UPLOAD_SIZE_MB: int = 250
     MAX_USER_STORAGE_MB: int = 1024
     MAX_USER_FILES: int = 100
     LEGACY_OWNER_EMAIL: Optional[str] = None
+
+    # Worker & Processing
+    INLINE_PROCESSING: bool = False
+    CELERY_TASK_SOFT_TIME_LIMIT: int = 900
+    CELERY_TASK_TIME_LIMIT: int = 1020
+    JOB_TIMEOUT_SECONDS: int = 900
+
+    # Observability
+    SENTRY_DSN: str = ""
+    LOG_FORMAT: str = "json"  # json | text
 
     # Database & Cache
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/meetwhisper"
@@ -55,7 +73,7 @@ class Settings(BaseSettings):
     # LLM Settings
     LLM_PROVIDER: str = "gemini"  # gemini | openai | ollama | mock
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-1.5-flash"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
     OLLAMA_BASE_URL: str = "http://localhost:11434"

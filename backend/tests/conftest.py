@@ -8,6 +8,7 @@ TEST_DB_PATH = os.path.abspath("./test_meetwhisper.db")
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_PATH}"
 os.environ["TRANSCRIBER_ENGINE"] = "mock"
 os.environ["LLM_PROVIDER"] = "mock"
+os.environ["INLINE_PROCESSING"] = "true"
 
 import pytest
 import pytest_asyncio

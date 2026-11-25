@@ -151,7 +151,8 @@ async def upload_meeting(
         raise HTTPException(status_code=400, detail=media_msg)
 
     duration = get_audio_duration_seconds(saved_path)
-    meeting.file_path = saved_path
+    stored_locator = storage_service.persist_local_file(saved_path, meeting.id, safe_name)
+    meeting.file_path = stored_locator
     meeting.file_size_bytes = file_size
     meeting.duration_seconds = duration
 
@@ -304,11 +305,11 @@ async def stream_meeting_audio(
     Streams audio/video with HTTP Range header support for scrubbing in audio waveforms.
     """
     meeting = await _get_owned_meeting(meeting_id, current_user.id, db)
-    if not meeting.file_path or not os.path.exists(meeting.file_path):
+    if not meeting.file_path or not storage_service.file_exists(meeting.file_path):
         raise HTTPException(status_code=404, detail="Audio file not found")
 
-    file_path = meeting.file_path
-    file_size = os.path.getsize(file_path)
+    file_locator = meeting.file_path
+    file_size = storage_service.get_file_size(file_locator)
     mime_type = meeting.mime_type or "audio/mpeg"
 
     range_header = request.headers.get("range")
@@ -319,7 +320,7 @@ async def stream_meeting_audio(
             "Content-Type": mime_type,
         }
         return StreamingResponse(
-            range_requests_response_generator(file_path, 0, file_size - 1),
+            storage_service.iter_range(file_locator, 0, file_size - 1),
             headers=headers,
             status_code=status.HTTP_200_OK
         )
@@ -349,7 +350,7 @@ async def stream_meeting_audio(
         }
 
         return StreamingResponse(
-            range_requests_response_generator(file_path, start, end),
+            storage_service.iter_range(file_locator, start, end),
             headers=headers,
             status_code=status.HTTP_206_PARTIAL_CONTENT
         )

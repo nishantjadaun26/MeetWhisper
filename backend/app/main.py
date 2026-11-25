@@ -1,5 +1,7 @@
 import hmac
 import os
+import time
+import uuid
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,11 +15,16 @@ from app.api.deps import ACCESS_COOKIE_NAME, CSRF_COOKIE_NAME, REFRESH_COOKIE_NA
 from app.api.router import api_router
 from app.config import get_settings
 from app.core.limiter import limiter
+from app.core.logging import configure_logging, init_sentry, request_id_ctx
 from app.db.base import Base
 from app.db.migrate_legacy import migrate_unowned_meetings
 from app.db.session import AsyncSessionLocal, engine
+from app.services.retention import cleanup_expired_meetings
+from app.services.storage import storage_service
 
 settings = get_settings()
+configure_logging()
+init_sentry()
 
 _CSRF_EXEMPT_PATHS = {
     "/api/auth/login",
@@ -27,6 +34,20 @@ _CSRF_EXEMPT_PATHS = {
     "/api/auth/reset-password",
     "/api/auth/verify-email",
 }
+
+
+class RequestIDMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        req_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+        token = request_id_ctx.set(req_id)
+        start = time.perf_counter()
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = req_id
+            response.headers["X-Process-Time-Ms"] = f"{(time.perf_counter() - start) * 1000:.1f}"
+            return response
+        finally:
+            request_id_ctx.reset(token)
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -73,30 +94,14 @@ async def lifespan(app: FastAPI):
     settings.validate_production_settings()
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
-    # Ensure SQLite tables exist if running SQLite
+    # SQLite local dev/test fallback; production PostgreSQL schema is managed by Alembic
     if "sqlite" in str(engine.url):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-            res = await conn.execute(text("PRAGMA table_info(meetings)"))
-            cols = [row[1] for row in res.fetchall()]
-            if "user_id" not in cols:
-                await conn.execute(text("ALTER TABLE meetings ADD COLUMN user_id VARCHAR(36)"))
-            if "is_hidden" not in cols:
-                await conn.execute(text("ALTER TABLE meetings ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT 0"))
-
-            user_res = await conn.execute(text("PRAGMA table_info(users)"))
-            user_cols = [row[1] for row in user_res.fetchall()]
-            if "auth_provider" not in user_cols:
-                await conn.execute(text("ALTER TABLE users ADD COLUMN auth_provider VARCHAR(50) NOT NULL DEFAULT 'local'"))
-            if "google_sub" not in user_cols:
-                await conn.execute(text("ALTER TABLE users ADD COLUMN google_sub VARCHAR(255)"))
-            if "avatar_url" not in user_cols:
-                await conn.execute(text("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(512)"))
-            if "email_verified" not in user_cols:
-                await conn.execute(text("ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0"))
 
     async with AsyncSessionLocal() as db:
         await migrate_unowned_meetings(db)
+        await cleanup_expired_meetings(db)
 
     yield
 
@@ -113,6 +118,7 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+app.add_middleware(RequestIDMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(CSRFMiddleware)
 
@@ -127,7 +133,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", "Range"],
-    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "Content-Type"],
+    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "Content-Type", "X-Request-ID"],
 )
 
 # Mount API routes
@@ -136,6 +142,7 @@ app.include_router(api_router, prefix="/api")
 
 @app.get("/api/health", tags=["Health"])
 async def health_check():
+    """Liveness probe."""
     return {
         "status": "ok",
         "service": "MeetWhisper API",
@@ -143,3 +150,43 @@ async def health_check():
         "llm_provider": settings.LLM_PROVIDER,
         "mock_mode": settings.is_mock_mode,
     }
+
+
+@app.get("/api/ready", tags=["Health"])
+async def readiness_check():
+    """Readiness probe verifying database, storage, and Redis connectivity."""
+    checks = {"database": "error", "storage": "error", "redis": "skipped"}
+    ready = True
+
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+        checks["database"] = "ok"
+    except Exception as exc:
+        checks["database"] = f"error: {exc}"
+        ready = False
+
+    if storage_service.health_check():
+        checks["storage"] = "ok"
+    else:
+        checks["storage"] = "error"
+        ready = False
+
+    if settings.REDIS_URL and (settings.is_production or not settings.INLINE_PROCESSING):
+        try:
+            import redis.asyncio as aioredis
+
+            client = aioredis.from_url(settings.REDIS_URL, socket_connect_timeout=1.0)
+            await client.ping()
+            await client.aclose()
+            checks["redis"] = "ok"
+        except Exception as exc:
+            checks["redis"] = f"error: {exc}"
+            if settings.is_production:
+                ready = False
+
+    status_code = 200 if ready else 503
+    return JSONResponse(
+        status_code=status_code,
+        content={"status": "ready" if ready else "degraded", "checks": checks},
+    )

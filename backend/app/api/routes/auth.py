@@ -241,6 +241,27 @@ async def get_me(current_user: User = Depends(get_current_user)):
     return UserResponse.model_validate(current_user)
 
 
+@router.delete("/me", status_code=status.HTTP_200_OK)
+async def delete_my_account(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Permanently delete the current user's account, recordings, transcripts, and tokens."""
+    from app.db.models import Meeting
+    from app.services.storage import storage_service
+
+    meetings_res = await db.execute(select(Meeting).where(Meeting.user_id == current_user.id))
+    for meeting in meetings_res.scalars().all():
+        storage_service.delete_meeting_files(meeting.id)
+        await db.delete(meeting)
+
+    await db.delete(current_user)
+    await db.commit()
+    _clear_session_cookies(response)
+    return {"status": "ok", "message": "Account and all associated data permanently deleted"}
+
+
 @router.post("/logout")
 async def logout_user(
     request: Request,

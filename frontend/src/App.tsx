@@ -8,6 +8,7 @@ import {
   subscribeJobProgress,
   fetchCurrentUser,
   logoutUser,
+  deleteAccount,
   fetchHealth
 } from './services/api';
 import { Meeting, MeetingDetail } from './types/meeting';
@@ -37,7 +38,8 @@ import {
   Moon,
   Columns2,
   LogIn,
-  LogOut
+  LogOut,
+  Trash2
 } from 'lucide-react';
 
 export default function App() {
@@ -198,6 +200,22 @@ export default function App() {
     setSelectedMeetingId(undefined);
     setCurrentMeeting(null);
     setViewMode('home');
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!window.confirm('Permanently delete your account and ALL recordings, transcripts, and notes? This cannot be undone.')) {
+      return;
+    }
+    try {
+      await deleteAccount();
+      setCurrentUser(null);
+      setMeetings([]);
+      setSelectedMeetingId(undefined);
+      setCurrentMeeting(null);
+      setViewMode('home');
+    } catch (e: any) {
+      alert(e.message || 'Failed to delete account');
+    }
   };
 
   const handleSeek = (time: number) => {
@@ -421,9 +439,17 @@ export default function App() {
                   onClick={handleLogout}
                   title="Sign out"
                   aria-label="Sign out"
-                  className="rounded p-1 text-[var(--text-secondary)] hover:text-red-400 hover:bg-[var(--card-hover-bg)] transition"
+                  className="rounded p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--card-hover-bg)] transition"
                 >
                   <LogOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={handleDeleteAccount}
+                  title="Delete account and all data"
+                  aria-label="Delete account and all data"
+                  className="rounded p-1 text-[var(--text-secondary)] hover:text-red-400 hover:bg-red-500/10 transition"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
             ) : (

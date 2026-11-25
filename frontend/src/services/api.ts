@@ -116,6 +116,22 @@ export async function logoutUser(): Promise<void> {
   await apiFetch('/api/auth/logout', { method: 'POST' }, false).catch(() => {});
 }
 
+export async function deleteAccount(): Promise<void> {
+  const res = await apiFetch('/api/auth/me', { method: 'DELETE' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to delete account');
+  }
+}
+
+export async function cancelJob(jobId: string): Promise<void> {
+  const res = await apiFetch(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || 'Failed to cancel job');
+  }
+}
+
 export async function fetchAuthProviders(): Promise<AuthProvidersConfig> {
   const res = await fetch(`${API_BASE}/api/auth/providers`, { credentials: 'include' });
   if (!res.ok) {
@@ -271,7 +287,7 @@ export function subscribeJobProgress(
     try {
       const data: JobProgress = JSON.parse(event.data);
       onProgress(data);
-      if (data.status === 'completed' || data.status === 'failed') {
+      if (data.status === 'completed' || data.status === 'failed' || data.status === 'cancelled') {
         eventSource.close();
       }
     } catch (e) {
