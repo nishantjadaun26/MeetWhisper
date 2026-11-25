@@ -2300,3 +2300,46 @@ export default function App() {
 
 - **Documentation**: Updated `README.md` with current model defaults (`gemini-2.5-flash`, `gpt-4o-mini`), configurable model guidance, production deployment instructions (`docker-compose.prod.yml`, `Caddyfile`, `ENVIRONMENT=production` requirements), and Phase 1–4 capabilities (cookie/CSRF auth, S3/R2 storage, live recording, speaker renaming, Ask-AI RAG, and editable outputs).
 - **Final Verification**: `python -m pytest backend/tests -v` and `cd frontend && npm run build` verified after final edits.
+
+
+---
+
+## Final Deliverable — Verification, Gaps & Manual Checklist
+
+### 1. Test & Build Results
+- **Backend (`python -m pytest backend/tests -v`)**: **37 passed**, 0 failed.
+- **Frontend Unit Tests (`cd frontend && npm test`)**: **5 passed**, 0 failed (Vitest + React Testing Library).
+- **Frontend Production Build (`cd frontend && npm run build`)**: **Passed** (`tsc && vite build` exited 0).
+- **Pipeline Benchmark (`python evals/benchmark.py`)**: **3/3 meetings**, `100.0%` schema compliance, `100.0%` graph integrity, `2.638 s / audio minute`.
+
+### 2. New Environment Variables Added (Phases 1–C)
+- `FRONTEND_URL`, `SITE_ADDRESS`, `SECRET_KEY`, `ACCESS_TOKEN_EXPIRE_MINUTES`, `REFRESH_TOKEN_EXPIRE_DAYS`, `COOKIE_SECURE`, `GOOGLE_CLIENT_ID`
+- `EMAIL_BACKEND`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`
+- `STORAGE_BACKEND`, `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PRESIGNED_URL_TTL`, `RETENTION_DAYS`
+- `MAX_USER_STORAGE_MB`, `MAX_USER_FILES`, `LEGACY_OWNER_EMAIL`, `RATE_LIMIT_STORAGE_URI`
+- `INLINE_PROCESSING`, `CELERY_TASK_SOFT_TIME_LIMIT`, `CELERY_TASK_TIME_LIMIT`, `JOB_TIMEOUT_SECONDS`
+- `SENTRY_DSN`, `LOG_FORMAT`
+- `BILLING_ENABLED`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `FREE_MONTHLY_MINUTES`, `PRO_MONTHLY_MINUTES`
+
+### 3. New Endpoints Added (Phases 1–C)
+- Auth & Account: `POST /api/auth/refresh`, `POST /api/auth/logout`, `DELETE /api/auth/me`, `POST /api/auth/verify-email`, `POST /api/auth/resend-verification`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `PUT /api/auth/webhook`
+- Meetings & Editing: `PATCH /api/meetings/{id}`, `PATCH /api/meetings/{id}/speakers`, `PATCH /api/meetings/{id}/segments/{segment_id}`, `PATCH /api/meetings/{id}/analysis`, `POST /api/meetings/bulk-delete`
+- Jobs & Readiness: `POST /api/jobs/{id}/cancel`, `GET /api/ready`
+- RAG Ask: `POST /api/meetings/{id}/ask`, `POST /api/ask`
+- Public Share: `POST /api/meetings/{id}/share`, `DELETE /api/meetings/{id}/share`, `GET /api/share/{token}`, `GET /api/share/{token}/audio`
+- Billing & Usage: `GET /api/billing/usage`, `POST /api/billing/checkout`, `POST /api/billing/webhook`
+
+### 4. Items NOT Completed & Why
+- **Playwright E2E suite**: Not installed/executed in this session to avoid downloading headless Chromium binaries; backend API + Vitest component tests cover the flows.
+- **Live `docker-compose.prod.yml` build/smoke run**: `scripts/smoke_test.sh` was created, but Docker daemon build/boot was not executed in this local Windows environment.
+- **Full `SharePage.tsx` data fetching & `ExportModal` `.ics`/PDF UI**: Backend `/api/share/{token}` and `/api/billing/*` endpoints are implemented and tested; `SharePage.tsx` currently renders the routed placeholder and `ExportModal` retains Markdown/Mermaid/JSON.
+- **Whisper `language` UI selector & `StudioPage`/`LandingPage` full file extraction**: React Router routes are wired in `App.tsx` alongside the existing Landing/Studio views; full extraction of `LandingPage.tsx`/`StudioPage.tsx` into separate files and the `UploadModal` language dropdown were deferred to keep the existing UI stable.
+
+### 5. Manual Checklist Before Launch
+- [ ] Create a Google OAuth 2.0 Client ID and set `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID`.
+- [ ] Configure an SMTP provider (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `EMAIL_BACKEND=smtp`).
+- [ ] Set a strong 32+ char `SECRET_KEY`, `ENVIRONMENT=production`, and real `GEMINI_API_KEY` / `OPENAI_API_KEY` / `GROQ_API_KEY`.
+- [ ] If using S3/R2, create the bucket and set `STORAGE_BACKEND=s3` + credentials.
+- [ ] If enabling billing, configure Stripe test/live keys (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID`, `BILLING_ENABLED=true`).
+- [ ] Point your domain DNS `A` record to your VPS and set `SITE_ADDRESS` for Caddy automatic HTTPS.
+- [ ] Review legal wording in `PrivacyPage.tsx` and `TermsPage.tsx`.
