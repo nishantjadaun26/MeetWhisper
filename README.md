@@ -226,3 +226,27 @@ All 9 test suites pass:
 
 ## License
 MIT
+
+
+---
+
+## Screenshots & Demo
+
+Drop screenshots and a demo GIF into `docs/images/`:
+- `docs/images/studio-overview.png` — Studio workspace with waveform, transcript, and structured summary
+- `docs/images/flowchart-view.png` — Interactive validated flowchart
+- `docs/images/demo.gif` — End-to-end upload, click-to-verify, and Ask-AI walkthrough
+
+---
+
+## Verification & Benchmarks
+
+- **Backend Tests (`python -m pytest backend/tests -v`)**: **37 passed**
+- **Frontend Unit Tests (`cd frontend && npm test`)**: **5 passed** (Vitest + React Testing Library)
+- **Pipeline Benchmark (`python evals/benchmark.py`)**:
+  - Total Meetings Evaluated: `3` (`15.00` audio minutes)
+  - Schema Compliance Pass Rate: `100.0%`
+  - Graph Integrity Pass Rate: `100.0%`
+  - Avg Processing Latency: `2.638 s / audio minute`
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/API.md](docs/API.md), and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for full details.
