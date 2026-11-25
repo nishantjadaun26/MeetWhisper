@@ -46,5 +46,7 @@ jobs:
         run: npm ci
       - name: Type check
         run: npx tsc --noEmit
+      - name: Run Vitest unit tests
+        run: npm test
       - name: Build
         run: npm run build

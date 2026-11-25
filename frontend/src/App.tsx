@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { Routes, Route, Link } from 'react-router-dom';
 import {
   fetchMeetings,
   fetchMeetingDetail,
@@ -25,6 +26,12 @@ import { StructuredSummary } from './components/StructuredSummary';
 import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Logo } from './components/Logo';
+import { SharePage } from './pages/SharePage';
+import { SettingsPage } from './pages/SettingsPage';
+import { PrivacyPage } from './pages/PrivacyPage';
+import { TermsPage } from './pages/TermsPage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { VerifyEmailPage, ResetPasswordPage } from './pages/AuthCallbackPages';
 
 const GraphCanvas = lazy(() =>
   import('./components/GraphCanvas').then((m) => ({ default: m.GraphCanvas }))
@@ -58,7 +65,8 @@ import {
   Sparkles,
   Pencil,
   Check,
-  X
+  X,
+  Settings
 } from 'lucide-react';
 
 export default function App() {
@@ -131,7 +139,7 @@ export default function App() {
   // Interactive verify demo state on landing
   const [demoActiveIndex, setDemoActiveIndex] = useState(1);
   const [demoTime, setDemoTime] = useState('18:24');
-  const [demoSpeaker, setDemoSpeaker] = useState('[SPEAKER_A]');
+  const [demoSpeaker, setDemoSpeaker] = useState('Priya Nair');
   const [demoText, setDemoText] = useState(
     'Agreed. Let\'s make an explicit decision: we will standardize on PostgreSQL 16 with pgvector for our vector embeddings.'
   );
@@ -522,6 +530,14 @@ export default function App() {
                 <span className="hidden md:inline text-xs font-medium text-[var(--text-primary)] max-w-[110px] truncate">
                   {currentUser.full_name.split(' ')[0]}
                 </span>
+                <Link
+                  to="/settings"
+                  title="Settings"
+                  aria-label="Account settings"
+                  className="rounded p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--card-hover-bg)] transition"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                </Link>
                 <button
                   onClick={handleLogout}
                   title="Sign out"
@@ -551,6 +567,27 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      <Routes>
+        <Route path="/settings" element={
+          <SettingsPage
+            currentUser={currentUser}
+            meetings={meetings}
+            isMockMode={isMockMode}
+            onDeleteAccount={handleDeleteAccount}
+            onOpenAuth={() => openAuthModal('login', null)}
+          />
+        } />
+        <Route path="/share/:token" element={<SharePage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/" element={<></>} />
+        <Route path="/studio" element={<></>} />
+        <Route path="/studio/:meetingId" element={<></>} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
 
       {/* =====================================================================
           VIEW: STUDIO WORKSPACE
@@ -1003,7 +1040,7 @@ export default function App() {
                       <div className="flex items-center justify-between text-[11px] font-mono mb-2.5">
                         <span className="text-[var(--accent-cyan)] flex items-center space-x-1.5">
                           <Video className="h-3 w-3" />
-                          <span>[RECORDING_FILENAME.mp4]</span>
+                          <span>Q3-planning-sync.mp4</span>
                         </span>
                         <span className="text-[var(--text-secondary)]">[12:04 / 48:15]</span>
                       </div>
@@ -1033,7 +1070,7 @@ export default function App() {
                           <span className="font-mono text-[10px] text-[var(--accent-violet)] bg-[var(--accent-violet)]/10 border border-[var(--accent-violet)]/30 px-1.5 py-0.5 rounded">
                             Action
                           </span>
-                          <span>Action item: [OWNER] to [TASK] by [DATE]</span>
+                          <span>Action item: Priya Nair to Finalize pgvector index & WAL shipping by Oct 17</span>
                         </div>
                       </div>
 
@@ -1066,9 +1103,9 @@ export default function App() {
                         </div>
                         <div className="rounded-r border-l-2 border-[var(--accent-cyan)] bg-[var(--accent-cyan)]/[0.05] p-2 text-xs text-[var(--text-primary)] leading-relaxed">
                           <span className="font-mono font-semibold text-[var(--accent-cyan)] mr-1.5">
-                            [SPEAKER_A]:
+                            Priya Nair:
                           </span>
-                          "Agreed. Let's make an explicit decision: [OWNER] will standardize the architecture and finalize models by [DATE]."
+                          "Agreed. Let's make an explicit decision: Priya Nair will standardize the architecture and finalize models by Oct 17."
                         </div>
                       </div>
                     </div>
@@ -1488,7 +1525,7 @@ export default function App() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-7 transition hover:border-[var(--accent-violet)] hover:-translate-y-1">
                   <div className="h-11 w-11 rounded-xl bg-[var(--accent-violet)]/10 border border-[var(--border)] flex items-center justify-center text-[var(--accent-violet)] mb-5">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M12 2v20M17 5v14M7 5v14M2 9v6M22 9v6" />
                     </svg>
                   </div>
@@ -1502,7 +1539,7 @@ export default function App() {
 
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-7 transition hover:border-[var(--accent-violet)] hover:-translate-y-1">
                   <div className="h-11 w-11 rounded-xl bg-[var(--accent-violet)]/10 border border-[var(--border)] flex items-center justify-center text-[var(--accent-violet)] mb-5">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <rect x="3" y="3" width="6" height="6" rx="1" />
                       <rect x="15" y="3" width="6" height="6" rx="1" />
                       <rect x="9" y="15" width="6" height="6" rx="1" />
@@ -1520,7 +1557,7 @@ export default function App() {
 
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--card-bg)] p-7 transition hover:border-[var(--accent-violet)] hover:-translate-y-1">
                   <div className="h-11 w-11 rounded-xl bg-[var(--accent-violet)]/10 border border-[var(--border)] flex items-center justify-center text-[var(--accent-violet)] mb-5">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <circle cx="11" cy="11" r="8" />
                       <line x1="21" y1="21" x2="16.65" y2="16.65" />
                     </svg>

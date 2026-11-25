@@ -570,6 +570,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               </div>
             )}
 
+            <p className="rounded-lg border border-[var(--border)] bg-[var(--subtle-fill)] px-3 py-2 text-[10px] leading-relaxed text-[var(--text-secondary)]">
+              Recording consent: Please ensure all participants have consented to being recorded and transcribed before uploading or recording audio.
+            </p>
+
             {/* Actions */}
             <div className="flex justify-end space-x-2 pt-2">
               <button
@@ -650,6 +654,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 <span>{errorMessage}</span>
               </div>
             )}
+
+            <p className="rounded-lg border border-[var(--border)] bg-[var(--subtle-fill)] px-3 py-2 text-[10px] leading-relaxed text-[var(--text-secondary)]">
+              Recording consent: Please ensure all participants have consented to being recorded and transcribed before uploading or recording audio.
+            </p>
 
             {activeJobId && (
               <button
