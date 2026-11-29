@@ -3,7 +3,7 @@ import logging
 from typing import List, Dict, Any, Optional
 from app.schemas.analysis import MeetingAnalysisExtract, VisualGraph
 from app.ml.models import SegmentResult, TopicChunk
-from app.ml.llm_provider import get_llm_provider, BaseLLMProvider
+from app.ml.llm_provider import get_llm_provider, BaseLLMProvider, GeminiProvider
 from app.ml.validator import validate_graph, repair_graph, repair_raw_graph_dict
 
 logger = logging.getLogger(__name__)
@@ -66,13 +66,83 @@ Please analyze this transcript and return the complete JSON extraction containin
 """
 
 
+async def extract_video_segments_with_gemini(
+    video_path: str,
+    mime_type: str,
+    meeting_title: str,
+    duration_seconds: float,
+    provider: Optional[BaseLLMProvider] = None,
+) -> List[SegmentResult]:
+    """
+    Use Gemini multimodal video understanding to extract chronological, timestamped
+    descriptions of visual scenes, on-screen text, actions, and any speech when
+    audio-only transcription yielded little or no spoken dialogue.
+    """
+    llm = provider or get_llm_provider()
+    if not isinstance(llm, GeminiProvider):
+        return []
+
+    dur = max(1.0, float(duration_seconds or 60.0))
+    system_prompt = (
+        "You are MeetWhisper's Visual Video Analyst. Watch the uploaded video carefully "
+        "(visuals, slides, screen recordings, animations, diagrams, text overlays, and any audio) "
+        "and produce a chronological timeline of timestamped segments describing everything happening in the video. "
+        "Return ONLY valid JSON: {\"segments\": [{\"speaker\": \"Visual Scene\", \"start_time\": 0.0, \"end_time\": 5.0, \"text\": \"...\"}]}"
+    )
+    prompt = (
+        f"Video Title: {meeting_title}\n"
+        f"Approximate Duration: {dur:.1f} seconds\n\n"
+        "Break down the entire video into 4 to 20 clear, chronological timestamped segments from 0.0s to the end. "
+        "Include specific details visible on screen (labels, steps, UI actions, code/diagrams, numbers, or spoken words) "
+        "so a summary, flowchart, and Q&A can be generated accurately."
+    )
+
+    try:
+        raw = await llm.generate_json_from_video(
+            video_path=video_path,
+            mime_type=mime_type,
+            prompt=prompt,
+            system_prompt=system_prompt,
+        )
+    except Exception as e:
+        logger.warning("Gemini video scene extraction failed: %s", e)
+        return []
+
+    items = raw.get("segments") if isinstance(raw, dict) else None
+    if not isinstance(items, list):
+        return []
+
+    segments: List[SegmentResult] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        start = max(0.0, float(item.get("start_time") or 0.0))
+        end = max(start + 0.5, float(item.get("end_time") or (start + 5.0)))
+        speaker = str(item.get("speaker") or "Visual Scene").strip() or "Visual Scene"
+        segments.append(
+            SegmentResult(
+                speaker=speaker,
+                start_time=round(start, 2),
+                end_time=round(end, 2),
+                text=text,
+                confidence=0.95,
+            )
+        )
+    return segments
+
+
 async def extract_meeting_intelligence(
     meeting_title: str,
     transcript_segments: List[SegmentResult],
     topic_segments: List[TopicChunk],
     provider: Optional[BaseLLMProvider] = None,
     output_mode: str = "both",
-    max_retries: int = 2
+    max_retries: int = 2,
+    video_path: Optional[str] = None,
+    video_mime_type: Optional[str] = None,
 ) -> MeetingAnalysisExtract:
     llm = provider or get_llm_provider()
     base_prompt = format_transcript_prompt(meeting_title, transcript_segments, topic_segments, output_mode=output_mode)
@@ -83,7 +153,22 @@ async def extract_meeting_intelligence(
     for attempt in range(max_retries + 1):
         try:
             logger.info("Extracting meeting intelligence (attempt %d/%d)...", attempt + 1, max_retries + 1)
-            raw_data = await llm.generate_json(prompt=current_prompt, system_prompt=SYSTEM_PROMPT)
+            if video_path and isinstance(llm, GeminiProvider):
+                try:
+                    raw_data = await llm.generate_json_from_video(
+                        video_path=video_path,
+                        mime_type=video_mime_type or "video/mp4",
+                        prompt=current_prompt,
+                        system_prompt=SYSTEM_PROMPT,
+                    )
+                except Exception as video_err:
+                    logger.warning(
+                        "Gemini direct video intelligence failed (%s); falling back to transcript prompt.",
+                        video_err,
+                    )
+                    raw_data = await llm.generate_json(prompt=current_prompt, system_prompt=SYSTEM_PROMPT)
+            else:
+                raw_data = await llm.generate_json(prompt=current_prompt, system_prompt=SYSTEM_PROMPT)
 
             # 1. Pre-sanitize and repair raw graph dict from LLM
             raw_graph = raw_data.get("graph", {})

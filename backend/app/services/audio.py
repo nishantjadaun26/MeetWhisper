@@ -7,12 +7,37 @@ from typing import Tuple, Generator, Optional
 
 logger = logging.getLogger(__name__)
 
+VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v"}
+
 SUPPORTED_EXTENSIONS = {
     # Audio
     ".mp3", ".wav", ".m4a", ".ogg", ".aac", ".flac", ".wma",
     # Video
-    ".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v"
+    *VIDEO_EXTENSIONS,
 }
+
+_VIDEO_MIME_BY_EXT = {
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+    ".avi": "video/x-msvideo",
+}
+
+
+def is_video_file(filename: Optional[str], mime_type: Optional[str] = None) -> bool:
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext in VIDEO_EXTENSIONS:
+        return True
+    return bool(mime_type and mime_type.lower().startswith("video/"))
+
+
+def get_video_mime_type(filename: Optional[str], mime_type: Optional[str] = None) -> str:
+    if mime_type and mime_type.lower().startswith("video/"):
+        return mime_type
+    ext = os.path.splitext(filename or "")[1].lower()
+    return _VIDEO_MIME_BY_EXT.get(ext, "video/mp4")
 
 
 def is_supported_audio_extension(filename: str) -> bool:

@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -102,12 +103,18 @@ async def _run_pipeline_stages(job_id: str, meeting_id: str, output_mode: str = 
         normalized_path = meeting.normalized_audio_path
 
     from app.ml.models import SegmentResult, TopicChunk
+    from app.services.audio import normalize_to_wav, is_video_file, get_video_mime_type
+    from app.services.storage import storage_service
+
+    is_video = is_video_file(meeting.filename, meeting.mime_type)
+    video_mime = get_video_mime_type(meeting.filename, meeting.mime_type) if is_video else None
+    local_source: str = ""
+    if meeting.file_path and storage_service.file_exists(meeting.file_path):
+        local_source = storage_service.ensure_local_copy(meeting.file_path, meeting_id)
 
     # 1. Normalizing Audio (extracts 16kHz audio track from audio OR video)
     if not normalized_path or not existing_segments:
         await update_job_stage(job_id, "normalizing", 15, "Extracting & normalizing audio track via ffmpeg...")
-        from app.services.audio import normalize_to_wav
-        from app.services.storage import storage_service
 
         async with AsyncSessionLocal() as db:
             stmt = select(Meeting).where(Meeting.id == meeting_id)
@@ -115,21 +122,44 @@ async def _run_pipeline_stages(job_id: str, meeting_id: str, output_mode: str = 
             meeting = res.scalar_one()
 
             meeting_dir = storage_service.get_meeting_dir(meeting_id)
-            local_source = storage_service.ensure_local_copy(meeting.file_path, meeting_id)
+            if not local_source:
+                local_source = storage_service.ensure_local_copy(meeting.file_path, meeting_id)
             normalized_path = f"{meeting_dir}/normalized_16k.wav"
             success, msg = await asyncio.to_thread(normalize_to_wav, local_source, normalized_path)
             meeting.normalized_audio_path = normalized_path
             await db.commit()
 
-    # 2. Transcribing & Speaker Diarization
+    # 2. Transcribing & Speaker Diarization (plus Gemini visual analysis for videos without speech)
     if not existing_segments:
         await update_job_stage(job_id, "transcribing", 45, "Transcribing speech and diarizing speakers...")
         from app.ml.transcriber import get_transcriber
         transcriber = get_transcriber()
-        transcript_result = await transcriber.transcribe(normalized_path, title=meeting.title)
+        try:
+            transcript_result = await transcriber.transcribe(normalized_path, title=meeting.title)
+            raw_segments = transcript_result.segments
+        except Exception as transcribe_err:
+            if is_video and settings.LLM_PROVIDER.lower() == "gemini" and settings.GEMINI_API_KEY:
+                logger.warning("Audio transcription failed for video (%s); falling back to Gemini visual analysis.", transcribe_err)
+                raw_segments = []
+            else:
+                raise
+
+        total_words_spoken = sum(len(s.text.split()) for s in raw_segments)
+        if total_words_spoken < 5 and is_video and local_source and os.path.exists(local_source):
+            if settings.LLM_PROVIDER.lower() == "gemini" and settings.GEMINI_API_KEY:
+                await update_job_stage(job_id, "transcribing", 55, "Analyzing video visuals and on-screen content...")
+                from app.ml.extractor import extract_video_segments_with_gemini
+                visual_segments = await extract_video_segments_with_gemini(
+                    video_path=local_source,
+                    mime_type=video_mime or "video/mp4",
+                    meeting_title=meeting.title,
+                    duration_seconds=meeting.duration_seconds or 60.0,
+                )
+                if visual_segments:
+                    raw_segments = visual_segments
 
         async with AsyncSessionLocal() as db:
-            for idx, seg in enumerate(transcript_result.segments):
+            for idx, seg in enumerate(raw_segments):
                 t_seg = TranscriptSegment(
                     meeting_id=meeting_id,
                     speaker=seg.speaker,
@@ -142,8 +172,6 @@ async def _run_pipeline_stages(job_id: str, meeting_id: str, output_mode: str = 
                 )
                 db.add(t_seg)
             await db.commit()
-        
-        raw_segments = transcript_result.segments
     else:
         raw_segments = [
             SegmentResult(
@@ -245,7 +273,9 @@ async def _run_pipeline_stages(job_id: str, meeting_id: str, output_mode: str = 
         meeting_title=meeting.title,
         transcript_segments=raw_segments,
         topic_segments=raw_topics,
-        output_mode=output_mode
+        output_mode=output_mode,
+        video_path=local_source if (is_video and local_source and os.path.exists(local_source)) else None,
+        video_mime_type=video_mime,
     )
 
     async with AsyncSessionLocal() as db:

@@ -1,5 +1,8 @@
+import asyncio
+import base64
 import json
 import logging
+import os
 import re
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, List
@@ -52,6 +55,120 @@ class GeminiProvider(BaseLLMProvider):
 
         text_content = data["candidates"][0]["content"]["parts"][0]["text"]
         return json.loads(text_content)
+
+    async def _upload_gemini_file(self, client: httpx.AsyncClient, file_path: str, mime_type: str) -> tuple[str, str]:
+        """Upload a media file via Gemini Files API and wait until it is ACTIVE."""
+        file_size = os.path.getsize(file_path)
+        start_url = f"https://generativelanguage.googleapis.com/upload/v1beta/files?key={settings.GEMINI_API_KEY}"
+        start_headers = {
+            "X-Goog-Upload-Protocol": "resumable",
+            "X-Goog-Upload-Command": "start",
+            "X-Goog-Upload-Header-Content-Length": str(file_size),
+            "X-Goog-Upload-Header-Content-Type": mime_type,
+            "Content-Type": "application/json",
+        }
+        start_resp = await client.post(
+            start_url,
+            headers=start_headers,
+            json={"file": {"display_name": os.path.basename(file_path)}},
+        )
+        start_resp.raise_for_status()
+        upload_url = start_resp.headers.get("x-goog-upload-url")
+        if not upload_url:
+            raise RuntimeError("Gemini Files API did not return an upload URL")
+
+        with open(file_path, "rb") as f:
+            video_bytes = f.read()
+
+        upload_resp = await client.post(
+            upload_url,
+            headers={
+                "Content-Length": str(file_size),
+                "X-Goog-Upload-Offset": "0",
+                "X-Goog-Upload-Command": "upload, finalize",
+            },
+            content=video_bytes,
+        )
+        upload_resp.raise_for_status()
+        file_meta = upload_resp.json().get("file", {})
+        file_name = file_meta.get("name", "")
+        file_uri = file_meta.get("uri", "")
+        state = file_meta.get("state", "ACTIVE")
+
+        # Wait for Gemini to finish processing video frames
+        poll_attempts = 0
+        while state == "PROCESSING" and poll_attempts < 45:
+            await asyncio.sleep(2.0)
+            poll_attempts += 1
+            status_resp = await client.get(
+                f"https://generativelanguage.googleapis.com/v1beta/{file_name}?key={settings.GEMINI_API_KEY}"
+            )
+            status_resp.raise_for_status()
+            meta = status_resp.json()
+            state = meta.get("state", state)
+            file_uri = meta.get("uri", file_uri)
+
+        if state != "ACTIVE" or not file_uri:
+            raise RuntimeError(f"Gemini video file did not become ACTIVE (state={state})")
+
+        return file_name, file_uri
+
+    async def generate_json_from_video(
+        self,
+        video_path: str,
+        mime_type: str,
+        prompt: str,
+        system_prompt: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Analyze a video file (visuals + audio) with Gemini and return structured JSON."""
+        if not settings.GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY is not configured. Cannot run Gemini video analysis.")
+
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+        file_size = os.path.getsize(video_path)
+        inline_limit = 15 * 1024 * 1024  # 15 MB raw -> ~20 MB base64 inline limit
+
+        contents: List[Dict[str, Any]] = []
+        if system_prompt:
+            contents.append({"role": "user", "parts": [{"text": f"SYSTEM INSTRUCTIONS:\n{system_prompt}"}]})
+            contents.append({"role": "model", "parts": [{"text": "Understood. I will strictly output valid JSON adhering to the specified format."}]})
+
+        uploaded_name: Optional[str] = None
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            try:
+                if file_size <= inline_limit:
+                    with open(video_path, "rb") as f:
+                        encoded = base64.b64encode(f.read()).decode("ascii")
+                    media_part: Dict[str, Any] = {
+                        "inlineData": {"mimeType": mime_type, "data": encoded}
+                    }
+                else:
+                    uploaded_name, file_uri = await self._upload_gemini_file(client, video_path, mime_type)
+                    media_part = {
+                        "fileData": {"mimeType": mime_type, "fileUri": file_uri}
+                    }
+
+                contents.append({"role": "user", "parts": [media_part, {"text": prompt}]})
+                body = {
+                    "contents": contents,
+                    "generationConfig": {
+                        "responseMimeType": "application/json",
+                        "temperature": 0.2,
+                    },
+                }
+                resp = await client.post(url, json=body)
+                resp.raise_for_status()
+                data = resp.json()
+                text_content = data["candidates"][0]["content"]["parts"][0]["text"]
+                return json.loads(text_content)
+            finally:
+                if uploaded_name:
+                    try:
+                        await client.delete(
+                            f"https://generativelanguage.googleapis.com/v1beta/{uploaded_name}?key={settings.GEMINI_API_KEY}"
+                        )
+                    except Exception:
+                        pass
 
     async def generate_text(self, prompt: str, system_prompt: Optional[str] = None) -> str:
         if not settings.GEMINI_API_KEY:
