@@ -57,12 +57,13 @@ async def _issue_session_cookies(
     await db.commit()
 
     secure = settings.is_cookie_secure
+    samesite = "none" if secure else "lax"
     response.set_cookie(
         key=ACCESS_COOKIE_NAME,
         value=access_token,
         httponly=True,
         secure=secure,
-        samesite="lax",
+        samesite=samesite,
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
     )
@@ -71,7 +72,7 @@ async def _issue_session_cookies(
         value=raw_refresh,
         httponly=True,
         secure=secure,
-        samesite="lax",
+        samesite=samesite,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
         path="/api/auth",
     )
@@ -80,7 +81,7 @@ async def _issue_session_cookies(
         value=csrf_token,
         httponly=False,
         secure=secure,
-        samesite="lax",
+        samesite=samesite,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
         path="/",
     )
@@ -88,9 +89,11 @@ async def _issue_session_cookies(
 
 
 def _clear_session_cookies(response: Response) -> None:
-    response.delete_cookie(ACCESS_COOKIE_NAME, path="/")
-    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth")
-    response.delete_cookie(CSRF_COOKIE_NAME, path="/")
+    secure = settings.is_cookie_secure
+    samesite = "none" if secure else "lax"
+    response.delete_cookie(ACCESS_COOKIE_NAME, path="/", secure=secure, samesite=samesite)
+    response.delete_cookie(REFRESH_COOKIE_NAME, path="/api/auth", secure=secure, samesite=samesite)
+    response.delete_cookie(CSRF_COOKIE_NAME, path="/", secure=secure, samesite=samesite)
 
 
 async def _create_and_send_auth_token(

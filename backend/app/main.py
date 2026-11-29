@@ -125,9 +125,24 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(CSRFMiddleware)
 
 # Tighten CORS: never allow wildcard origins when credentials are enabled
-allowed_origins = [o for o in settings.cors_origins_list if o != "*"]
+def _normalize_origin(origin: str) -> str:
+    cleaned = origin.strip().rstrip("/")
+    if not cleaned or cleaned == "*":
+        return cleaned
+    if "://" not in cleaned:
+        scheme = "http" if cleaned.startswith(("localhost", "127.0.0.1")) else "https"
+        cleaned = f"{scheme}://{cleaned}"
+    return cleaned
+
+
+allowed_origins = [
+    o for o in (_normalize_origin(item) for item in settings.cors_origins_list) if o and o != "*"
+]
+frontend_origin = _normalize_origin(settings.FRONTEND_URL)
+if frontend_origin and frontend_origin != "*" and frontend_origin not in allowed_origins:
+    allowed_origins.append(frontend_origin)
 if not allowed_origins:
-    allowed_origins = [settings.FRONTEND_URL]
+    allowed_origins = ["http://localhost:5173"]
 
 app.add_middleware(
     CORSMiddleware,

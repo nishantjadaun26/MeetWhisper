@@ -1,8 +1,41 @@
 import { Meeting, MeetingDetail, JobProgress, SearchResultItem, AskCitation, AskResponse, MeetingAnalysis, TranscriptSegment } from '../types/meeting';
 import { AuthResponse, AuthProvidersConfig, LoginPayload, RegisterPayload, User } from '../types/auth';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+function resolveApiBase(): string {
+  const raw = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return 'http://localhost:8000';
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `https://${raw}`;
+}
+
+const API_BASE = resolveApiBase();
 const CSRF_COOKIE_NAME = 'mw_csrf_token';
+const TOKEN_STORAGE_KEY = 'mw_access_token';
+
+function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredToken(token?: string | null): void {
+  if (!token) return;
+  try {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
+function clearStoredToken(): void {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
 
 function getCookie(name: string): string | null {
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
@@ -23,7 +56,12 @@ async function refreshSession(): Promise<boolean> {
         credentials: 'include',
         headers,
       });
-      return res.ok;
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => null);
+      if (data?.access_token) {
+        setStoredToken(data.access_token);
+      }
+      return true;
     } catch {
       return false;
     } finally {
@@ -40,6 +78,10 @@ async function apiFetch(
 ): Promise<Response> {
   const method = (init.method || 'GET').toUpperCase();
   const headers = new Headers(init.headers || {});
+  const token = getStoredToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const csrf = getCookie(CSRF_COOKIE_NAME);
     if (csrf && !headers.has('X-CSRF-Token')) {
@@ -58,6 +100,7 @@ async function apiFetch(
     if (refreshed) {
       return apiFetch(path, init, false);
     }
+    clearStoredToken();
     window.dispatchEvent(new CustomEvent('mw:unauthorized'));
   }
 
@@ -89,7 +132,9 @@ export async function registerUser(payload: RegisterPayload): Promise<AuthRespon
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || 'Registration failed');
   }
-  return res.json();
+  const data: AuthResponse = await res.json();
+  setStoredToken(data.access_token);
+  return data;
 }
 
 export async function loginUser(payload: LoginPayload): Promise<AuthResponse> {
@@ -102,7 +147,9 @@ export async function loginUser(payload: LoginPayload): Promise<AuthResponse> {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || 'Invalid email or password');
   }
-  return res.json();
+  const data: AuthResponse = await res.json();
+  setStoredToken(data.access_token);
+  return data;
 }
 
 export async function fetchCurrentUser(): Promise<User> {
@@ -114,6 +161,7 @@ export async function fetchCurrentUser(): Promise<User> {
 }
 
 export async function logoutUser(): Promise<void> {
+  clearStoredToken();
   await apiFetch('/api/auth/logout', { method: 'POST' }, false).catch(() => {});
 }
 
@@ -123,6 +171,7 @@ export async function deleteAccount(): Promise<void> {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || 'Failed to delete account');
   }
+  clearStoredToken();
 }
 
 export async function cancelJob(jobId: string): Promise<void> {
@@ -151,7 +200,9 @@ export async function loginWithGoogle(idToken: string): Promise<AuthResponse> {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.detail || 'Google Sign-In failed');
   }
-  return res.json();
+  const data: AuthResponse = await res.json();
+  setStoredToken(data.access_token);
+  return data;
 }
 
 export async function verifyEmail(token: string): Promise<{ message: string }> {
