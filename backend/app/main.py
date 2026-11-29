@@ -94,10 +94,9 @@ async def lifespan(app: FastAPI):
     settings.validate_production_settings()
     os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 
-    # SQLite local dev/test fallback; production PostgreSQL schema is managed by Alembic
-    if "sqlite" in str(engine.url):
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+    # Ensure all tables exist on startup (safe/idempotent for both SQLite and fresh PostgreSQL)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
 
     async with AsyncSessionLocal() as db:
         await migrate_unowned_meetings(db)
