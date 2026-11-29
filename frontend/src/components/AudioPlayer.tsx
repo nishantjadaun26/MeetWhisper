@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, forwardRef, useImperativeHandle } f
 import WaveSurfer from 'wavesurfer.js';
 import { Play, Pause, Volume2, VolumeX, RotateCcw, RotateCw } from 'lucide-react';
 import { formatTime } from '../utils/format';
+import { getStoredToken } from '../services/api';
 
 interface AudioPlayerProps {
   audioUrl: string;
@@ -45,6 +46,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
 
       setIsLoading(true);
 
+      const token = getStoredToken();
       const ws = WaveSurfer.create({
         container: containerRef.current,
         waveColor: 'rgba(167, 139, 250, 0.3)',
@@ -58,6 +60,7 @@ export const AudioPlayer = forwardRef<AudioPlayerHandle, AudioPlayerProps>(
         url: audioUrl,
         fetchParams: {
           credentials: 'include',
+          ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
         },
       });
 

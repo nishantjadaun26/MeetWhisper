@@ -9,6 +9,7 @@ import {
   Maximize2
 } from 'lucide-react';
 import { formatTime } from '../utils/format';
+import { getStoredToken } from '../services/api';
 
 interface VideoPlayerProps {
   videoUrl: string;
@@ -33,6 +34,8 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
     const [playbackRate, setPlaybackRate] = useState(1);
     const [volume, setVolume] = useState(1);
     const [isMuted, setIsMuted] = useState(false);
+    const [resolvedVideoUrl, setResolvedVideoUrl] = useState<string>(videoUrl);
+    const [videoError, setVideoError] = useState<string | null>(null);
 
     useImperativeHandle(ref, () => ({
       seekTo: (timeInSeconds: number) => {
@@ -46,10 +49,52 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
     }));
 
     useEffect(() => {
+      let active = true;
+      let objectUrl: string | null = null;
+      setVideoError(null);
+      setIsPlaying(false);
       if (videoRef.current) {
         videoRef.current.currentTime = 0;
-        setIsPlaying(false);
       }
+
+      const token = getStoredToken();
+      if (!token) {
+        setResolvedVideoUrl(videoUrl);
+        return;
+      }
+
+      // Cross-origin <video> tags cannot send Authorization headers directly,
+      // so fetch the media stream with Bearer auth into a Blob URL.
+      (async () => {
+        try {
+          const res = await fetch(videoUrl, {
+            credentials: 'include',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) {
+            throw new Error(`Failed to load video (${res.status})`);
+          }
+          const blob = await res.blob();
+          objectUrl = URL.createObjectURL(blob);
+          if (active) {
+            setResolvedVideoUrl(objectUrl);
+          } else {
+            URL.revokeObjectURL(objectUrl);
+          }
+        } catch (err: any) {
+          if (active) {
+            setVideoError(err?.message || 'Unable to load video stream');
+            setResolvedVideoUrl(videoUrl);
+          }
+        }
+      })();
+
+      return () => {
+        active = false;
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+        }
+      };
     }, [videoUrl]);
 
     const handleLoadedMetadata = () => {
@@ -154,16 +199,23 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
         >
           <video
             ref={videoRef}
-            src={videoUrl}
-            crossOrigin="use-credentials"
+            src={resolvedVideoUrl}
+            crossOrigin={resolvedVideoUrl.startsWith('blob:') ? undefined : 'use-credentials'}
             onLoadedMetadata={handleLoadedMetadata}
             onTimeUpdate={handleTimeUpdate}
             onPlay={() => setIsPlaying(true)}
             onPause={() => setIsPlaying(false)}
             onEnded={() => setIsPlaying(false)}
+            onError={() => setVideoError((prev) => prev || 'Unable to play video in this browser')}
             className="h-full w-full object-contain"
             playsInline
           />
+
+          {videoError && (
+            <div className="absolute bottom-3 left-3 right-3 rounded-lg bg-black/75 px-3 py-1.5 text-center text-xs text-red-300">
+              {videoError}
+            </div>
+          )}
 
           {/* Quick Play/Pause Overlay indicator on hover or pause */}
           {!isPlaying && (

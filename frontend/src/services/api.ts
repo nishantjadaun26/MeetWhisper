@@ -12,7 +12,7 @@ const API_BASE = resolveApiBase();
 const CSRF_COOKIE_NAME = 'mw_csrf_token';
 const TOKEN_STORAGE_KEY = 'mw_access_token';
 
-function getStoredToken(): string | null {
+export function getStoredToken(): string | null {
   try {
     return localStorage.getItem(TOKEN_STORAGE_KEY);
   } catch {
