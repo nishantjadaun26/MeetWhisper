@@ -1,10 +1,34 @@
 from typing import List, Optional, Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _coerce_timestamp_seconds(value: object) -> float:
+    if isinstance(value, (int, float)):
+        return max(0.0, float(value))
+    if isinstance(value, str):
+        cleaned = value.strip().rstrip("sS").strip()
+        if ":" in cleaned:
+            parts = cleaned.split(":")
+            try:
+                nums = [float(p) for p in parts]
+                if len(nums) == 2:
+                    return max(0.0, nums[0] * 60.0 + nums[1])
+                if len(nums) == 3:
+                    return max(0.0, nums[0] * 3600.0 + nums[1] * 60.0 + nums[2])
+            except ValueError:
+                pass
+        return max(0.0, float(cleaned))
+    return float(value)  # type: ignore[arg-type]
 
 
 class TimestampedItem(BaseModel):
     timestamp_start: float = Field(..., ge=0.0, description="Start time in seconds")
     timestamp_end: float = Field(..., ge=0.0, description="End time in seconds")
+
+    @field_validator("timestamp_start", "timestamp_end", mode="before")
+    @classmethod
+    def _parse_timestamp(cls, v: object) -> float:
+        return _coerce_timestamp_seconds(v)
 
 
 class DecisionItem(TimestampedItem):

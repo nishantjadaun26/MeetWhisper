@@ -27,17 +27,74 @@ class BaseLLMProvider(ABC):
 
 
 class GeminiProvider(BaseLLMProvider):
+    _FALLBACK_MODELS = (
+        "gemini-flash-lite-latest",
+        "gemini-3.8-flash",
+        "gemini-flash-latest",
+    )
+
+    def _candidate_models(self) -> List[str]:
+        candidates = [settings.GEMINI_MODEL, *self._FALLBACK_MODELS]
+        seen: List[str] = []
+        for m in candidates:
+            cleaned = (m or "").strip()
+            if cleaned and cleaned not in seen:
+                seen.append(cleaned)
+        return seen
+
+    @staticmethod
+    def _parse_json_text(text_content: str) -> Dict[str, Any]:
+        cleaned = text_content.strip()
+        if cleaned.startswith("```"):
+            cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+            cleaned = re.sub(r"\s*```$", "", cleaned)
+        return json.loads(cleaned)
+
+    async def _post_generate_content(
+        self,
+        client: httpx.AsyncClient,
+        body: Dict[str, Any],
+    ) -> str:
+        headers = {"x-goog-api-key": settings.GEMINI_API_KEY}
+        last_error: Optional[Exception] = None
+
+        for model_name in self._candidate_models():
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            try:
+                resp = await client.post(url, headers=headers, json=body)
+                if resp.status_code in (404, 429, 500, 503):
+                    logger.warning(
+                        "Gemini model %s returned HTTP %d; trying fallback model.",
+                        model_name,
+                        resp.status_code,
+                    )
+                    last_error = httpx.HTTPStatusError(
+                        f"HTTP {resp.status_code} from Gemini model {model_name}",
+                        request=resp.request,
+                        response=resp,
+                    )
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"]
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                logger.warning("Gemini model %s timed out/errored (%s); trying fallback.", model_name, type(exc).__name__)
+                last_error = exc
+                continue
+
+        if last_error:
+            raise last_error
+        raise RuntimeError("No Gemini models configured.")
+
     async def generate_json(self, prompt: str, system_prompt: Optional[str] = None) -> Dict[str, Any]:
         if not settings.GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY is not configured. Cannot run Gemini LLM extraction.")
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
-        
         contents = []
         if system_prompt:
             contents.append({"role": "user", "parts": [{"text": f"SYSTEM INSTRUCTIONS:\n{system_prompt}"}]})
             contents.append({"role": "model", "parts": [{"text": "Understood. I will strictly output valid JSON adhering to the specified format."}]})
-        
+
         contents.append({"role": "user", "parts": [{"text": prompt}]})
 
         body = {
@@ -45,22 +102,19 @@ class GeminiProvider(BaseLLMProvider):
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "temperature": 0.2,
-            }
+            },
         }
 
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            resp = await client.post(url, json=body)
-            resp.raise_for_status()
-            data = resp.json()
-
-        text_content = data["candidates"][0]["content"]["parts"][0]["text"]
-        return json.loads(text_content)
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            text_content = await self._post_generate_content(client, body)
+        return self._parse_json_text(text_content)
 
     async def _upload_gemini_file(self, client: httpx.AsyncClient, file_path: str, mime_type: str) -> tuple[str, str]:
         """Upload a media file via Gemini Files API and wait until it is ACTIVE."""
         file_size = os.path.getsize(file_path)
-        start_url = f"https://generativelanguage.googleapis.com/upload/v1beta/files?key={settings.GEMINI_API_KEY}"
+        start_url = "https://generativelanguage.googleapis.com/upload/v1beta/files"
         start_headers = {
+            "x-goog-api-key": settings.GEMINI_API_KEY,
             "X-Goog-Upload-Protocol": "resumable",
             "X-Goog-Upload-Command": "start",
             "X-Goog-Upload-Header-Content-Length": str(file_size),
@@ -101,7 +155,8 @@ class GeminiProvider(BaseLLMProvider):
             await asyncio.sleep(2.0)
             poll_attempts += 1
             status_resp = await client.get(
-                f"https://generativelanguage.googleapis.com/v1beta/{file_name}?key={settings.GEMINI_API_KEY}"
+                f"https://generativelanguage.googleapis.com/v1beta/{file_name}",
+                headers={"x-goog-api-key": settings.GEMINI_API_KEY},
             )
             status_resp.raise_for_status()
             meta = status_resp.json()
@@ -124,7 +179,6 @@ class GeminiProvider(BaseLLMProvider):
         if not settings.GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY is not configured. Cannot run Gemini video analysis.")
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
         file_size = os.path.getsize(video_path)
         inline_limit = 15 * 1024 * 1024  # 15 MB raw -> ~20 MB base64 inline limit
 
@@ -134,7 +188,7 @@ class GeminiProvider(BaseLLMProvider):
             contents.append({"role": "model", "parts": [{"text": "Understood. I will strictly output valid JSON adhering to the specified format."}]})
 
         uploaded_name: Optional[str] = None
-        async with httpx.AsyncClient(timeout=180.0) as client:
+        async with httpx.AsyncClient(timeout=120.0) as client:
             try:
                 if file_size <= inline_limit:
                     with open(video_path, "rb") as f:
@@ -156,16 +210,14 @@ class GeminiProvider(BaseLLMProvider):
                         "temperature": 0.2,
                     },
                 }
-                resp = await client.post(url, json=body)
-                resp.raise_for_status()
-                data = resp.json()
-                text_content = data["candidates"][0]["content"]["parts"][0]["text"]
-                return json.loads(text_content)
+                text_content = await self._post_generate_content(client, body)
+                return self._parse_json_text(text_content)
             finally:
                 if uploaded_name:
                     try:
                         await client.delete(
-                            f"https://generativelanguage.googleapis.com/v1beta/{uploaded_name}?key={settings.GEMINI_API_KEY}"
+                            f"https://generativelanguage.googleapis.com/v1beta/{uploaded_name}",
+                            headers={"x-goog-api-key": settings.GEMINI_API_KEY},
                         )
                     except Exception:
                         pass
@@ -173,18 +225,14 @@ class GeminiProvider(BaseLLMProvider):
     async def generate_text(self, prompt: str, system_prompt: Optional[str] = None) -> str:
         if not settings.GEMINI_API_KEY:
             raise RuntimeError("GEMINI_API_KEY is not configured.")
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
         contents = []
         if system_prompt:
             contents.append({"role": "user", "parts": [{"text": f"SYSTEM INSTRUCTIONS:\n{system_prompt}"}]})
             contents.append({"role": "model", "parts": [{"text": "Understood."}]})
         contents.append({"role": "user", "parts": [{"text": prompt}]})
         body = {"contents": contents, "generationConfig": {"temperature": 0.2}}
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            resp = await client.post(url, json=body)
-            resp.raise_for_status()
-            data = resp.json()
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            return await self._post_generate_content(client, body)
 
 
 class OpenAIProvider(BaseLLMProvider):
