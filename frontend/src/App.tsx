@@ -71,10 +71,20 @@ import {
 
 export default function App() {
   const [meetings, setMeetings] = useState<Meeting[]>([]);
-  const [selectedMeetingId, setSelectedMeetingId] = useState<string | undefined>();
+  const [selectedMeetingId, setSelectedMeetingId] = useState<string | undefined>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('meeting') || localStorage.getItem('mw-selected-meeting') || undefined;
+  });
   const [currentMeeting, setCurrentMeeting] = useState<MeetingDetail | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
-  const [studioLayout, setStudioLayout] = useState<'notes' | 'flowchart' | 'split' | 'ask'>('notes');
+  const [studioLayout, setStudioLayout] = useState<'notes' | 'flowchart' | 'split' | 'ask'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('tab') || localStorage.getItem('mw-studio-layout');
+    if (fromUrl === 'notes' || fromUrl === 'flowchart' || fromUrl === 'split' || fromUrl === 'ask') {
+      return fromUrl;
+    }
+    return 'notes';
+  });
   const [diarizationEnabled, setDiarizationEnabled] = useState(true);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -110,7 +120,11 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [isGeneratingArtifact, setIsGeneratingArtifact] = useState(false);
   const [mediaViewMode, setMediaViewMode] = useState<'video' | 'waveform'>('video');
-  const [viewMode, setViewMode] = useState<'home' | 'studio'>('home');
+  const [viewMode, setViewMode] = useState<'home' | 'studio'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('view') || localStorage.getItem('mw-view-mode');
+    return fromUrl === 'studio' ? 'studio' : 'home';
+  });
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     const saved = localStorage.getItem('mw-theme');
     if (saved === 'light' || saved === 'dark') return saved;
@@ -154,6 +168,31 @@ export default function App() {
       /\.(mp4|webm|mov|mkv|avi|m4v)$/i.test(currentMeeting.filename))
   );
 
+  useEffect(() => {
+    localStorage.setItem('mw-view-mode', viewMode);
+    localStorage.setItem('mw-studio-layout', studioLayout);
+    if (selectedMeetingId) {
+      localStorage.setItem('mw-selected-meeting', selectedMeetingId);
+    } else {
+      localStorage.removeItem('mw-selected-meeting');
+    }
+
+    const currentParams = new URLSearchParams(window.location.search);
+    if (currentParams.has('verify_token') || currentParams.has('reset_token')) {
+      return;
+    }
+
+    if (viewMode === 'studio') {
+      const nextParams = new URLSearchParams();
+      nextParams.set('view', 'studio');
+      if (selectedMeetingId) nextParams.set('meeting', selectedMeetingId);
+      nextParams.set('tab', studioLayout);
+      window.history.replaceState({}, '', `${window.location.pathname}?${nextParams.toString()}`);
+    } else if (window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [viewMode, studioLayout, selectedMeetingId]);
+
   const loadMeetings = async (selectId?: string) => {
     try {
       const list = await fetchMeetings();
@@ -162,9 +201,16 @@ export default function App() {
         setSelectedMeetingId(selectId);
         await loadMeetingDetail(selectId);
         setViewMode('studio');
-      } else if (list.length > 0 && !selectedMeetingId) {
-        setSelectedMeetingId(list[0].id);
-        await loadMeetingDetail(list[0].id);
+      } else if (list.length > 0) {
+        const targetId =
+          selectedMeetingId && list.some((m) => m.id === selectedMeetingId)
+            ? selectedMeetingId
+            : list[0].id;
+        setSelectedMeetingId(targetId);
+        await loadMeetingDetail(targetId);
+      } else {
+        setSelectedMeetingId(undefined);
+        setCurrentMeeting(null);
       }
     } catch (e) {
       console.error('Failed to load meetings', e);
@@ -217,6 +263,7 @@ export default function App() {
       } catch {
         setCurrentUser(null);
         setMeetings([]);
+        setViewMode('home');
       }
     };
     initAuthAndData();
