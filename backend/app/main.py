@@ -96,6 +96,9 @@ async def lifespan(app: FastAPI):
 
     # Ensure all tables exist on startup (safe/idempotent for both SQLite and fresh PostgreSQL)
     async with engine.begin() as conn:
+        if "postgresql" in str(engine.url):
+            from sqlalchemy import text
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
 
     async with AsyncSessionLocal() as db:
