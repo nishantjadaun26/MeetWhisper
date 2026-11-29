@@ -448,15 +448,63 @@ export function subscribeJobProgress(
   onProgress: (progress: JobProgress) => void,
   onError?: (err: unknown) => void
 ): () => void {
+  let closed = false;
+  let pollTimer: number | null = null;
+  let consecutivePollErrors = 0;
+
+  const stopPolling = () => {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const isTerminal = (status: string) =>
+    status === 'completed' || status === 'failed' || status === 'cancelled';
+
+  const startPolling = () => {
+    if (closed || pollTimer !== null) return;
+    const pollOnce = async () => {
+      if (closed) return;
+      try {
+        const res = await apiFetch(`/api/jobs/${jobId}`);
+        if (!res.ok) {
+          throw new Error(`Job status check failed (${res.status})`);
+        }
+        consecutivePollErrors = 0;
+        const data: JobProgress = await res.json();
+        onProgress(data);
+        if (isTerminal(data.status)) {
+          closed = true;
+          stopPolling();
+        }
+      } catch (err) {
+        consecutivePollErrors += 1;
+        if (consecutivePollErrors >= 5) {
+          closed = true;
+          stopPolling();
+          if (onError) onError(err);
+        }
+      }
+    };
+    void pollOnce();
+    pollTimer = window.setInterval(() => {
+      void pollOnce();
+    }, 1500);
+  };
+
   const eventSource = new EventSource(`${API_BASE}/api/jobs/${jobId}/stream`, {
     withCredentials: true,
   });
 
   eventSource.addEventListener('progress', (event) => {
+    if (closed) return;
     try {
       const data: JobProgress = JSON.parse(event.data);
       onProgress(data);
-      if (data.status === 'completed' || data.status === 'failed' || data.status === 'cancelled') {
+      if (isTerminal(data.status)) {
+        closed = true;
+        stopPolling();
         eventSource.close();
       }
     } catch (e) {
@@ -464,13 +512,17 @@ export function subscribeJobProgress(
     }
   });
 
-  eventSource.onerror = (err) => {
-    console.error('SSE connection error:', err);
-    if (onError) onError(err);
+  eventSource.onerror = () => {
     eventSource.close();
+    if (!closed) {
+      // Fall back to authenticated Bearer polling when cross-site cookies/SSE fail
+      startPolling();
+    }
   };
 
   return () => {
+    closed = true;
+    stopPolling();
     eventSource.close();
   };
 }

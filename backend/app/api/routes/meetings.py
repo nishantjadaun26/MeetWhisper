@@ -1,3 +1,4 @@
+import asyncio
 import os
 import mimetypes
 from typing import List, Optional
@@ -153,13 +154,13 @@ async def upload_meeting(
         )
 
     # Verify content via magic bytes / ffprobe
-    is_valid_media, media_msg = verify_media_file_content(saved_path, safe_name)
+    is_valid_media, media_msg = await asyncio.to_thread(verify_media_file_content, saved_path, safe_name)
     if not is_valid_media:
         storage_service.delete_meeting_files(meeting.id)
         await db.rollback()
         raise HTTPException(status_code=400, detail=media_msg)
 
-    duration = get_audio_duration_seconds(saved_path)
+    duration = await asyncio.to_thread(get_audio_duration_seconds, saved_path)
     stored_locator = storage_service.persist_local_file(saved_path, meeting.id, safe_name)
     meeting.file_path = stored_locator
     meeting.file_size_bytes = file_size

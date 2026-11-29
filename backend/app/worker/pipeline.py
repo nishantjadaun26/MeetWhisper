@@ -117,7 +117,7 @@ async def _run_pipeline_stages(job_id: str, meeting_id: str, output_mode: str = 
             meeting_dir = storage_service.get_meeting_dir(meeting_id)
             local_source = storage_service.ensure_local_copy(meeting.file_path, meeting_id)
             normalized_path = f"{meeting_dir}/normalized_16k.wav"
-            success, msg = normalize_to_wav(local_source, normalized_path)
+            success, msg = await asyncio.to_thread(normalize_to_wav, local_source, normalized_path)
             meeting.normalized_audio_path = normalized_path
             await db.commit()
 

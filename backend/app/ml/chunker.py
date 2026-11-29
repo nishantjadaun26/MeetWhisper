@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import List, Optional
 import numpy as np
@@ -55,7 +56,12 @@ def cosine_similarity(v1: List[float], v2: List[float]) -> float:
 async def chunk_transcript_segments(segments: List[SegmentResult]) -> List[TopicChunk]:
     """
     Groups segments into coherent topic chunks using cosine similarity drops between embeddings.
+    Runs CPU-bound embedding computation in a worker thread so the event loop stays responsive.
     """
+    return await asyncio.to_thread(_chunk_transcript_segments_sync, segments)
+
+
+def _chunk_transcript_segments_sync(segments: List[SegmentResult]) -> List[TopicChunk]:
     if not segments:
         return []
 

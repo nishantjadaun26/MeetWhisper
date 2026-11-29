@@ -289,8 +289,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             setIsUploading(false);
           }
         },
-        (err) => {
-          console.error('SSE Error', err);
+        (err: any) => {
+          console.error('Job status tracking error', err);
+          setActiveJobId(null);
+          setErrorMessage(err?.message || 'Lost connection while checking processing status');
+          setIsUploading(false);
         }
       );
     } catch (err: any) {
