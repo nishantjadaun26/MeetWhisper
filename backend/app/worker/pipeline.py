@@ -288,11 +288,10 @@ async def _run_pipeline_stages(job_id: str, meeting_id: str, output_mode: str = 
 
 def trigger_meeting_processing(job_id: str, meeting_id: str, output_mode: str = "both"):
     """
-    Dispatch processing to Celery by default.
-    Only run inline in-process asyncio when ENVIRONMENT=development and INLINE_PROCESSING=true.
+    Dispatch processing to Celery by default, or run in-process when INLINE_PROCESSING=true.
     Returns the Celery task ID if dispatched via Celery, else None.
     """
-    if settings.ENVIRONMENT.strip().lower() == "development" and settings.INLINE_PROCESSING:
+    if settings.INLINE_PROCESSING:
         try:
             loop = asyncio.get_running_loop()
             loop.create_task(execute_processing_pipeline(job_id, meeting_id, output_mode))

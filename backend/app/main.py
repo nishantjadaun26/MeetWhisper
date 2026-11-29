@@ -190,7 +190,7 @@ async def readiness_check():
         checks["storage"] = "error"
         ready = False
 
-    if settings.REDIS_URL and (settings.is_production or not settings.INLINE_PROCESSING):
+    if settings.REDIS_URL and not settings.INLINE_PROCESSING:
         try:
             import redis.asyncio as aioredis
 
